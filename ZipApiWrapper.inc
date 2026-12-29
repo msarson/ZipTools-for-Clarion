@@ -97,6 +97,10 @@ zipOpenNewFileInZip     PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo
 zipOpenNewFileInZip2    PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CSTRING extrafield_local, ULONG size_extrafield_local, *CSTRING extrafield_global, ULONG size_extrafield_global, *CSTRING comment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy),LONG
 zipOpenNewFileInZip3    PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CSTRING extrafield_local, LONG size_extrafield_local, *CSTRING extrafield_global, LONG size_extrafield_global, *CSTRING comment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, *CSTRING password, ULONG crcForCrypting),LONG        !CRC32 of uncompressed data (required if password)
 
+! Opens a new entry; filename is in the Windows code page. zip64=1 is needed for files of 4 GB and more
+zipOpenNewEntry         PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64),LONG
+ConvertName             PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest),BYTE
+IsAscii                 PROCEDURE(*CSTRING Name),BYTE,PRIVATE
 
 ! UNZIP API (functions for extracting and reading ZIP files)
 unzOpen                 PROCEDURE(*CSTRING ZipFileName),LONG

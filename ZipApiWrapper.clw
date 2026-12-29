@@ -21,6 +21,8 @@
               cz_zipOpenNewFileInZip(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip2(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip3(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextralield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_zipOpenNewFileInZip4(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting, ULONG versionMadeBy, ULONG flagBase),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_zipOpenNewFileInZip4_64(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting, ULONG versionMadeBy, ULONG flagBase, LONG zip64),LONG,PASCAL,RAW,DLL(_fp_)
 
 !================================================================
 ! UNZIP API
@@ -76,6 +78,9 @@
               cz_FlushFileBuffers(LONG hFile),BOOL,PROC,PASCAL,RAW,NAME('FlushFileBuffers')
               cz_memcpy(LONG lpDest,LONG lpSource,LONG nCount),LONG,PROC,NAME('_memcpy')
               cz_GetFileSize(LONG hFile, LONG lpFileSizeHigh),ULONG,PASCAL,RAW,NAME('GetFileSize')
+              cz_MultiByteToWideChar(ULONG CodePage, ULONG dwFlags, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpWideCharStr, LONG cchWideChar),LONG,PASCAL,RAW,NAME('MultiByteToWideChar')
+              cz_WideCharToMultiByte(ULONG CodePage, ULONG dwFlags, LONG lpWideCharStr, LONG cchWideChar, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpDefaultChar, LONG lpUsedDefaultChar),LONG,PASCAL,RAW,NAME('WideCharToMultiByte')
+              cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
               cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
@@ -99,6 +104,8 @@ fp_zipClose   UNSIGNED,NAME('cz_zipClose')
 fp_zipOpenNewFileInZip    UNSIGNED,NAME('cz_zipOpenNewFileInZip')
 fp_zipOpenNewFileInZip2   UNSIGNED,NAME('cz_zipOpenNewFileInZip2')
 fp_zipOpenNewFileInZip3   UNSIGNED,NAME('cz_zipOpenNewFileInZip3')
+fp_zipOpenNewFileInZip4   UNSIGNED,NAME('cz_zipOpenNewFileInZip4')
+fp_zipOpenNewFileInZip4_64    UNSIGNED,NAME('cz_zipOpenNewFileInZip4_64')
 
 fp_unzOpen    UNSIGNED,NAME('cz_unzOpen')
 fp_unzClose   UNSIGNED,NAME('cz_unzClose')
@@ -207,6 +214,10 @@ BindAll ROUTINE
   Result = Self.BindFunc(fp_zipOpenNewFileInZip,      hZlibWapi, 'zipOpenNewFileInZip', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip2,     hZlibWapi, 'zipOpenNewFileInZip2', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip3,     hZlibWapi, 'zipOpenNewFileInZip3', Result)
+  fp_zipOpenNewFileInZip4 = 0            ! optional; may be left from an earlier attempt
+  Self.BindFunc(fp_zipOpenNewFileInZip4,              hZlibWapi, 'zipOpenNewFileInZip4', Result)
+  fp_zipOpenNewFileInZip4_64 = 0         ! optional, as above
+  Self.BindFunc(fp_zipOpenNewFileInZip4_64,           hZlibWapi, 'zipOpenNewFileInZip4_64', Result)
 
   ! ---------------- UNZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_unzOpen,                  hZlibWapi, 'unzOpen', Result)
@@ -475,6 +486,115 @@ TracezipOpenNewFileInZip3Error    Routine
   Self.Trace('   zipfi.dosDate: ' & zipfi.dosDate &  ', zipfi.internal_fa: ' & zipfi.internal_fa & ', zipfi.external_fa: ' & zipfi.external_fa)
   Self.Trace('  Pointers - fnPtr: ' & fnPtr & ', zfPtr: ' & zfPtr & ', locPtr: ' & locPtr)
   Self.Trace('             globPtr: ' & globPtr & ', cmtPtr: ' & cmtPtr & ', pwdPtr: ' & pwdPtr)
+
+!--------------------------------------------------------------------
+! zipOpenNewEntry - Opens a new entry in an archive
+!
+! A name that is not pure ASCII is stored as UTF-8, with the flag that says so.
+! ASCII names are stored as they are, without the flag. The entry comment stays
+! empty (the flag would apply to it too).
+!
+! Parameters:
+!   zipFile        - Handle from zipOpen
+!   filename       - Entry name in the Windows code page
+!   zipfi          - Date and attributes
+!   method, level  - Compression method and level
+!   password       - Blank for no encryption
+!   crcForCrypting - CRC of the uncompressed data, needed with a password
+!   zip64          - 1 if the entry can be 4 GB or larger, otherwise 0
+!
+! Returns:
+!   0 on success. CZ_ZIP_ERR_NAME if the name cannot be stored correctly, and
+!   CZ_ZIP_ERR_DLL if the DLL is not loaded or too old for zip64
+!--------------------------------------------------------------------
+ZipApiWrapper.zipOpenNewEntry PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64)
+StoredName                      CSTRING(SIZE(filename) * 3 + 1)     ! UTF-8 needs up to 3 bytes for one
+NamePtr                         LONG,AUTO
+PasswordPtr                     LONG,AUTO
+Flags                           ULONG
+RetValue                        LONG,AUTO
+  CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
+  IF zip64 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_DLL.
+  IF NOT SELF.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, filename, StoredName) THEN RETURN CZ_ZIP_ERR_NAME.
+  IF NOT SELF.IsAscii(StoredName)
+    ! Without the flag the name would be read as something else
+    IF fp_zipOpenNewFileInZip4 = 0 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_NAME.
+    Flags = CZ_ZIP_FLAG_UTF8
+  END
+
+  NamePtr     = CHOOSE(LEN(StoredName) = 0, CZ_NULL, ADDRESS(StoredName))
+  PasswordPtr = CHOOSE(LEN(CLIP(password)) = 0, CZ_NULL, ADDRESS(password))
+  IF fp_zipOpenNewFileInZip4_64 <> 0
+    RetValue = cz_zipOpenNewFileInZip4_64(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
+  ELSIF fp_zipOpenNewFileInZip4 <> 0
+    RetValue = cz_zipOpenNewFileInZip4(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
+  ELSE
+    RetValue = cz_zipOpenNewFileInZip3(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
+  END
+  RETURN RetValue
+
+!--------------------------------------------------------------------
+! ConvertName - Converts a file name from one code page to another
+!
+! Parameters:
+!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM or CZ_CP_UTF8
+!   Source - The name to convert
+!   Dest   - Receives the converted name
+!
+! Returns:
+!   TRUE if Dest is exactly the same name. FALSE if it is not: Source is not
+!   valid, or Dest has "?" for characters that ToCodePage does not have, or
+!   Dest is blank because the name does not fit. Such a name is for display only
+!--------------------------------------------------------------------
+ZipApiWrapper.ConvertName PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest)
+Wide                        STRING(LEN(Source) * 2 + 2),AUTO        ! UTF-16
+WideLen                     LONG,AUTO
+DestLen                     LONG,AUTO
+IsExact                     BYTE(TRUE)
+UsedDefault                 LONG                                    ! Set if a character was replaced
+  CODE
+  Dest = ''
+  IF FromCodePage = ToCodePage OR SELF.IsAscii(Source)
+    IF LEN(Source) >= SIZE(Dest) THEN RETURN FALSE.
+    Dest = Source
+    RETURN TRUE
+  END
+
+  ! 8 = MB_ERR_INVALID_CHARS
+  WideLen = cz_MultiByteToWideChar(FromCodePage, 8, ADDRESS(Source), LEN(Source), ADDRESS(Wide), LEN(Source))
+  IF WideLen = 0
+    IsExact = FALSE
+    WideLen = cz_MultiByteToWideChar(FromCodePage, 0, ADDRESS(Source), LEN(Source), ADDRESS(Wide), LEN(Source))
+    IF WideLen = 0 THEN RETURN FALSE.
+  END
+
+  IF ToCodePage = CZ_CP_UTF8 OR (ToCodePage = CZ_CP_ACP AND cz_GetACP() = CZ_CP_UTF8)
+    ! UTF-8 has every character, and Windows does not accept the options below
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 0, ADDRESS(Wide), WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, CZ_NULL)
+  ELSE
+    ! 400h = WC_NO_BEST_FIT_CHARS: never use a similar character instead
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 400h, ADDRESS(Wide), WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, ADDRESS(UsedDefault))
+  END
+  IF DestLen = 0
+    Dest = ''
+    RETURN FALSE
+  END
+  Dest[DestLen + 1] = '<0>'
+  IF UsedDefault THEN IsExact = FALSE.
+  RETURN IsExact
+
+ZipApiWrapper.IsAscii PROCEDURE(*CSTRING Name)
+i                       LONG,AUTO
+  CODE
+  LOOP i = 1 TO LEN(Name)
+    IF VAL(Name[i]) > 127 THEN RETURN FALSE.
+  END
+  RETURN TRUE
+
 !--------------------------------------------------------------------
 ! UNZIP API wrapper methods
 !--------------------------------------------------------------------
