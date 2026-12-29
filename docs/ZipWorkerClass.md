@@ -73,7 +73,7 @@ BuildQueue()
 Writes precompressed data to the ZIP file.
 
 ```clarion
-WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, *CSTRING ZipPath)
+WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, *CSTRING ZipPath)
 ```
 
 **Parameters:**
@@ -136,37 +136,33 @@ Trace(STRING Message)
 
 **Note:** Debug messages are only output when the CZ_TRACEON equate is set to 1 in ZipEquates.inc
 
-## Thread Notification Codes
+## Progress and Errors
 
-The following notification codes are used for thread communication:
+The workers send no events. The calling thread reads each worker's `FilesDone` and `Finished` fields for the progress bar, and `ErrorCount` and `ErrorFile` for errors. The `CZ_ZIP_NOTIFY` equates are still in `ZipEquates.inc` but are not used.
 
-- `CZ_ZIP_NOTIFY:ThreadComplete`: A worker thread has completed
-- `CZ_ZIP_NOTIFY:ThreadProgress`: A worker thread has processed a file
-- `CZ_ZIP_NOTIFY:ThreadError`: A worker thread has encountered an error
-- `CZ_ZIP_NOTIFY:ThreadInitFailed`: A worker thread failed to initialize properly
+`CreateZipFile` does not use `WritePrecompressedToZip`, `CompressFileToBuffer` or `ReadFileToBuffer`.
 
 ## Implementation Details
 
 The `ZipWorkerClass` is designed to work with the `ZipToolsClass` to enable multi-threaded ZIP file creation. Each worker thread:
 
 1. Receives a subset of files to process
-2. Reads and compresses each file
-3. Calculates CRC checksums
-4. Writes the compressed data to the ZIP file with proper synchronization
-5. Reports progress and errors back to the main thread
+2. Opens each file and reads it in pieces of up to 4 MB
+3. Locks the ZIP and writes the entry; the zlib DLL compresses and calculates the CRC as it is written
+4. Records progress and errors for the main thread
 
 The class implements an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size:
 
-1. If file extension is one of the already-compressed formats (PNG, JPG, etc.) → use STORE method (no compression)
-2. If file is <1 KB → use STORE method
+1. If file extension is one of the already-compressed formats (see [ZipToolsClass](ZipToolsClass.md#adaptive-compression)) → use STORE method (no compression)
+2. If file is under 1024 bytes → use STORE method
 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG → use level 9 (maximum compression)
 4. If file size is >50 MB and extension is EXE, DLL, BIN → use level 1 (fastest)
 5. Otherwise → use level 6 (balanced default)
 
 ## Performance Considerations
 
-- The optimal number of threads depends on the CPU cores available and the I/O characteristics of the system
-- For I/O-bound operations (like ZIP operations), using more threads than CPU cores can sometimes improve performance
+- There are at most 8 worker threads
+- One file at a time is written to the ZIP, and compression happens during the write, so more threads mainly help with opening and reading many files
 - For very small files, the overhead of threading may outweigh the benefits
 - The class supports two distribution strategies:
   - Count-based: Distributes an equal number of files to each thread

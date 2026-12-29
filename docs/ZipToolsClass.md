@@ -1,6 +1,6 @@
 # ZipToolsClass Documentation
 
-`ZipToolsClass` is the main class for ZIP operations in this library. It provides high-level methods for creating and extracting ZIP files, with support for password protection, progress reporting, and multi-threading. The implementation uses an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size.
+`ZipToolsClass` is the main class for ZIP operations in this library. It provides high-level methods for creating and extracting ZIP files, with support for password protection and progress reporting. ZIP creation is multi-threaded; extraction uses one thread. The implementation uses an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size.
 
 ## Class Methods
 
@@ -18,14 +18,25 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
 - `FileQueue`: Queue of files to add to the ZIP (ZipQueueType type)
 - `Options`: ZIP options structure containing settings like:
   - `ZipName`: Name of the ZIP file to create
-  - `Threads`: Number of worker threads to use (default: 8)
+  - `Threads`: Number of worker threads, 1 to 8. A new options group has 0, which means 1 thread. `Reset` sets `MyZip.Options.Threads` to 8
   - `Password`: Optional password for encryption
   - `Overwrite`: Overwrite behavior (0=Ask, 1=Fail, 2=Overwrite, 3=Append)
   - `ShowProgress`: Whether to show progress window
+  - `Comment`: Optional ZIP comment, up to 511 characters. If blank, the `Comment` property is used. When appending with both blank, the comment already in the ZIP is kept
 
-**Note:** The implementation uses an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size.
+**Returns:** 0 on success, otherwise the number of errors. It is not an error code: use `GetErrorCode` for that, and `ErrorFile` for the file it is about.
 
-**Returns:** 0 on success, error count on failure
+**How files are stored:**
+- Each file's date and time come from the file on disk.
+- Folders, including empty ones, get their own entry.
+- A file name is stored relative to the queue record's `BaseFolder`, or if that is blank, to the `BaseFolder` property. With neither, only the file name is stored.
+- If two files would get the same name in the ZIP (upper and lower case count as the same), the first is stored, the others are left out and the error is -1008.
+- Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
+- With `CZ_ZIP_OVERWRITE_APPEND` the existing ZIP is changed in place. A name that is already in the ZIP is added a second time.
+
+**Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
+
+**Passwords:** ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported.
 
 <!-- Note: The CreateZipFileMultiThreaded and CreatePasswordProtectedZip methods have been replaced by the more flexible CreateZipFile method with the Options parameter -->
 
@@ -72,7 +83,7 @@ ExtractZipFile(*UnzipOptionsType Options)
 - `Options`: Unzip options structure containing settings like:
   - `ZipName`: Name of the ZIP file to extract
   - `OutputFolder`: Folder to extract files to
-  - `Threads`: Number of worker threads (0=auto, 1=single-thread)
+  - `Threads`: Not used; extraction uses one thread
   - `Password`: Optional password for encrypted ZIPs
   - `Overwrite`: Overwrite behavior (0=Ask, 1=Fail, 2=Overwrite)
   - `ShowProgress`: Whether to show progress window
@@ -83,19 +94,22 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 <!-- Note: The ExtractSpecificFile and ExtractPasswordProtectedZip methods have been replaced by the more flexible ExtractZipFile method with the Options parameter -->
 
-<!-- Note: The ZIP Information Methods (GetZipContents, GetZipFileCount, GetZipTotalSize) are now implemented in the ZipReaderClass -->
+<!-- Note: The ZIP Information Methods (GetZipContents, GetZipFileCount, GetZipTotalSize, GetZipTotalBytes) are now implemented in the ZipReaderClass -->
 
 ### Error Handling
 
 #### `GetErrorMessage`
 
-Returns a descriptive error message for the last error.
+Returns the message for an error code.
 
 ```clarion
-GetErrorMessage()
+GetErrorMessage(LONG zErrCode)
 ```
 
-**Returns:** Error message string
+**Parameters:**
+- `zErrCode`: The error code (required). For the last error, call `GetzError()` or `Errors.GetErrorMessage()` instead
+
+**Returns:** Error message string. See [ZipErrorClass](ZipErrorClass.md) for the codes.
 
 #### `GetErrorCode`
 
@@ -137,25 +151,38 @@ Trace(Message)
 ## Configuration Properties
 
 
-### `CompressionMethod`
+### `ErrorFile`
 
-Sets the compression method for ZIP operations.
+After `CreateZipFile`, the file the error code is about. Blank if there is none.
+
+### `BaseFolder`
+
+The path to strip from file names that have no `BaseFolder` in their queue record. `SelectFolderToZip` sets it.
+
+### `Comment`
+
+ZIP comment, up to 1000 characters, used when `Options.Comment` is blank.
+
+### `Reset`
 
 ```clarion
-! Note: CompressionMethod is now handled automatically by the adaptive compression strategy
-! These settings are only needed for special cases
-ZipClass.CompressionMethod = CZ_Z_DEFLATED  ! Default compression
-ZipClass.CompressionMethod = CZ_Z_STORE     ! No compression (store only)
+Reset()
 ```
+
+Sets `Options.Threads` to 8, `Options.ShowProgress` to TRUE and `Options.Overwrite` to Ask, and clears `BaseFolder` and `Comment`. It applies to the class's own `Options` property, not to an options group you declare yourself.
+
+### `CompressionMethod`
+
+Not used. The compression method and level are chosen for each file, as described below.
 
 ### Adaptive Compression
 
 The class uses an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size:
 
-1. If file extension is one of the already-compressed formats (PNG, JPG, JPEG, GIF, ZIP, RAR, etc.) → use STORE method (no compression)
-2. If file is <1 KB → use STORE method
+1. If file extension is one of the already-compressed formats (PNG, JPG, JPEG, GIF, ZIP, RAR, MP3, MP4, PACK, JAR, APK, AAC, WEBP, PDF, DOCX, XLSX, PPTX, OGG, 7Z, BZ2, GZ, TGZ, EPUB, MOBI) → use STORE method (no compression)
+2. If file is under 1024 bytes → use STORE method
 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG → use level 9 (maximum compression)
-4. If file size is >50 MB and extension is EXE, DLL, BIN → use level 1 (fastest)
+4. If file is over 50 MB (52,428,800 bytes) and extension is EXE, DLL, BIN → use level 1 (fastest)
 5. Otherwise → use level 6 (balanced default)
 
 ## Usage Examples
@@ -170,7 +197,7 @@ ZipOpts LIKE(ZipOptionsType)
 ! Set ZIP file name
 ZipOpts.ZipName = 'C:\Output\LargeArchive.zip'
 ZipOpts.ShowProgress = TRUE
-ZipOpts.Threads = 8  ! Multi-threading is enabled by default
+ZipOpts.Threads = 8  ! Left at 0, one thread is used
 ZipOpts.Overwrite = CZ_ZIP_OVERWRITE_ASK
 
 ! Select files to add to the ZIP
@@ -179,7 +206,7 @@ IF MyZip.SelectFilesToZip(FileQ)
   IF MyZip.CreateZipFile(FileQ, ZipOpts) = 0
     MESSAGE('ZIP file created successfully')
   ELSE
-    MESSAGE('Error: ' & MyZip.GetErrorMessage())
+    MESSAGE('Error: ' & MyZip.Errors.GetErrorMessage())
   END
 END
 ```
@@ -195,7 +222,7 @@ ZipOpts LIKE(ZipOptionsType)
 ZipOpts.ZipName = 'C:\Output\ProtectedArchive.zip'
 ZipOpts.Password = 'MySecretPassword'
 ZipOpts.ShowProgress = TRUE
-ZipOpts.Threads = 8  ! Multi-threading is enabled by default
+ZipOpts.Threads = 8  ! Left at 0, one thread is used
 ZipOpts.Overwrite = CZ_ZIP_OVERWRITE_ASK
 
 ! Select files to add to the ZIP
@@ -204,7 +231,7 @@ IF MyZip.SelectFilesToZip(FileQ)
   IF MyZip.CreateZipFile(FileQ, ZipOpts) = 0
     MESSAGE('Password-protected ZIP file created successfully')
   ELSE
-    MESSAGE('Error: ' & MyZip.GetErrorMessage())
+    MESSAGE('Error: ' & MyZip.Errors.GetErrorMessage())
   END
 END
 ```
@@ -216,17 +243,17 @@ MyZip ZipToolsClass
 ZipFile STRING(260)
 ContentsQ ZipQueueType
 FileCount LONG
-TotalSize LONG
+TotalSize REAL
 
 ! Set ZIP file name
 ZipFile = 'C:\Input\Archive.zip'
 
 ! Get ZIP file information using the Reader reference
 FileCount = MyZip.Reader.GetZipFileCount(ZipFile)
-TotalSize = MyZip.Reader.GetZipTotalSize(ZipFile)
+TotalSize = MyZip.Reader.GetZipTotalBytes(ZipFile)
 
 IF FileCount > 0
-  MESSAGE('ZIP file contains ' & FileCount & ' files with a total size of ' & TotalSize & ' bytes')
+  MESSAGE('ZIP file contains ' & FileCount & ' entries with a total size of ' & TotalSize & ' bytes')
   
   ! Get detailed contents
   IF MyZip.Reader.GetZipContents(ZipFile, ContentsQ)
@@ -234,5 +261,5 @@ IF FileCount > 0
     ! ...
   END
 ELSE
-  MESSAGE('Error reading ZIP file: ' & MyZip.GetErrorMessage())
+  MESSAGE('Error reading ZIP file: ' & MyZip.Reader.Errors.GetErrorMessage())
 END

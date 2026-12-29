@@ -42,12 +42,14 @@ ExtractZipFile(*UnzipOptionsType Options)
 - `Options`: Unzip options structure containing settings like:
   - `ZipName`: Name of the ZIP file to extract
   - `OutputFolder`: Folder to extract files to
-  - `Threads`: Number of worker threads (0=auto, 1=single-thread)
+  - `Threads`: Not used; extraction uses one thread
   - `Password`: Optional password for encrypted ZIPs
   - `Overwrite`: Overwrite behavior (0=Ask, 1=Fail, 2=Overwrite)
   - `ShowProgress`: Whether to show progress window
 
 **Returns:** 0 on success, error code on failure
+
+Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
 
 ### `GetZipContents`
 
@@ -63,10 +65,17 @@ GetZipContents(*STRING ZipFileName, *ZipQueueType ContentsQueue)
 
 **Returns:** TRUE if successful, FALSE if failed
 
+The queue is emptied first. For each entry:
+- `ZipFileName` is the name in the ZIP, and `IsFolder` is 1 for a folder.
+- `ZipFileDate` and `ZipFileTime` are Clarion date and time values, 0 if the ZIP holds no valid date.
+- `crc` is 8 hex digits.
+- `compressed_size` and `uncompressed_size` are 32-bit: they are not correct for files of 4 GB or more.
+
+A damaged ZIP list is an error: the method returns FALSE and the queue may hold only part of the list. A name too long for the queue is left out, with error -214, and the method returns FALSE.
 
 ### `GetZipFileCount`
 
-Gets the number of files in a ZIP file.
+Gets the number of entries in a ZIP file. Folder entries are counted.
 
 ```clarion
 GetZipFileCount(*STRING ZipFileName)
@@ -88,7 +97,24 @@ GetZipTotalSize(*STRING ZipFileName)
 **Parameters:**
 - `ZipFileName`: Name of the ZIP file to read
 
-**Returns:** The total size in bytes, or -1 on error
+**Returns:** The total size in bytes, or -1 on error. A total of 2 GB or more does not fit: it returns -1 with error -212. Use `GetZipTotalBytes` for those.
+
+### `GetZipTotalBytes`
+
+Gets the total uncompressed size of all files in a ZIP file, of any size.
+
+```clarion
+GetZipTotalBytes(*STRING ZipFileName)
+```
+
+**Parameters:**
+- `ZipFileName`: Name of the ZIP file to read
+
+**Returns:** The total size in bytes as a REAL, or -1 on error
+
+### Errors
+
+The reader has its own error object. After calling a `Reader` method directly, read the error from `MyZip.Reader.Errors`. `MyZip.ExtractZipFile` also copies it to `MyZip.Errors`.
 
 ### `Trace`
 
@@ -103,23 +129,25 @@ Trace(STRING Message)
 
 **Note:** Debug messages are only output when the CZ_TRACEON equate is set to 1 in ZipEquates.inc
 
-## Configuration Properties
+## Extraction Options
 
 ### `UnzipOptionsType`
 
-The `UnzipOptionsType` structure controls extraction behavior:
+The `UnzipOptionsType` structure controls extraction behavior. Declare one and pass it to `ExtractZipFile`:
 
 ```clarion
-MyZipReader.UnzipOptionsType.ZipName = 'archive.zip'        ! ZIP file to extract
-MyZipReader.UnzipOptionsType.OutputFolder = 'C:\Output'     ! Destination folder
-MyZipReader.UnzipOptionsType.Password = 'secret'            ! Optional password
-MyZipReader.UnzipOptionsType.Overwrite = UZ_OVERWRITE_ASK   ! Ask before overwriting
-MyZipReader.UnzipOptionsType.ShowProgress = TRUE            ! Show progress window
+UnzipOpts LIKE(UnzipOptionsType)
+
+UnzipOpts.ZipName = 'archive.zip'        ! ZIP file to extract
+UnzipOpts.OutputFolder = 'C:\Output'     ! Destination folder
+UnzipOpts.Password = 'secret'            ! Optional password
+UnzipOpts.Overwrite = UZ_OVERWRITE_ASK   ! Ask before overwriting
+UnzipOpts.ShowProgress = TRUE            ! Show progress window
 ```
 
 Overwrite options:
-- `UZ_OVERWRITE_ASK` (0): Prompt user if file exists
-- `UZ_OVERWRITE_FAIL` (1): Skip file if it exists
+- `UZ_OVERWRITE_ASK` (0): Prompt user if file exists (Yes, Yes to all, No, Cancel). This is the default
+- `UZ_OVERWRITE_FAIL` (1): Keep existing files, extract the rest and return -1002
 - `UZ_OVERWRITE_SILENT` (2): Overwrite existing files without asking
 
 ## Usage Examples
@@ -142,7 +170,7 @@ Result = MyZip.ExtractZipFile(UnzipOpts)
 IF Result = 0
   MESSAGE('ZIP file extracted successfully')
 ELSE
-  MESSAGE('Error extracting ZIP file: ' & MyZip.GetErrorMessage())
+  MESSAGE('Error extracting ZIP file: ' & MyZip.Errors.GetErrorMessage())
 END
 ```
 
@@ -165,7 +193,7 @@ Result = MyZip.ExtractZipFile(UnzipOpts)
 IF Result = 0
   MESSAGE('Password-protected ZIP file extracted successfully')
 ELSE
-  MESSAGE('Error extracting ZIP file: ' & MyZip.GetErrorMessage())
+  MESSAGE('Error extracting ZIP file: ' & MyZip.Errors.GetErrorMessage())
 END
 ```
 
@@ -192,7 +220,7 @@ IF MyZip.Reader.GetZipContents(ZipFile, ContentsQ)
     DELETE(ContentsQ)
   END
 ELSE
-  MESSAGE('Error reading ZIP contents: ' & MyZip.GetErrorMessage())
+  MESSAGE('Error reading ZIP contents: ' & MyZip.Reader.Errors.GetErrorMessage())
 END
 ```
 

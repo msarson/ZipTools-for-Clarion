@@ -43,7 +43,7 @@ PathOnly(<STRING fPath>)
 **Parameters:**
 - `fPath`: File path to extract directory from (optional)
 
-**Returns:** Directory path without the filename
+**Returns:** Directory path without the filename and without a trailing backslash
 
 #### `FileNameOnly`
 
@@ -69,7 +69,7 @@ GetFileExtension(STRING FileName)
 **Parameters:**
 - `FileName`: File name to extract extension from
 
-**Returns:** File extension including the dot (e.g., '.txt')
+**Returns:** File extension in upper case, without the dot (e.g., 'TXT')
 
 ### Directory Operations
 
@@ -78,29 +78,41 @@ GetFileExtension(STRING FileName)
 Recursively creates directories in a path if they don't exist.
 
 ```clarion
-CreateDirectoriesFromPath(*CSTRING DirectoryPath)
+CreateDirectoriesFromPath(STRING DirectoryPath)
 ```
 
 **Parameters:**
-- `DirectoryPath`: Path to create
+- `DirectoryPath`: Folder to create. The whole value is treated as a folder, so strip any file name first
 
 **Returns:** TRUE if successful, FALSE if failed
 
-#### `ScanFolderRecursively`
+### Filling the Queue Without a Dialog
 
-Recursively scans a folder and adds all files to the queue.
+#### `AddZipFolder`
+
+Adds a folder and everything under it to the queue, including empty folders and hidden and system files. Records already in the queue are kept.
 
 ```clarion
-ScanFolderRecursively(*CSTRING FolderPath, *ZipQueueType FileQueue, <*CSTRING BasePath>, *CSTRING BaseFolder)
+AddZipFolder(*CSTRING FolderPath, *ZipQueueType FileQueue, BYTE IncludeBaseFolder, *CSTRING BaseFolder)
 ```
 
 **Parameters:**
-- `FolderPath`: Directory to scan
-- `FileQueue`: Queue to add files to
-- `BasePath` (optional): Base path for relative path calculation
-- `BaseFolder`: Base folder path for relative paths in ZIP
+- `FolderPath`: Folder to add. If blank, nothing happens
+- `FileQueue`: Queue to add to
+- `IncludeBaseFolder`: TRUE to keep the folder's own name in entry names. It has no effect on a drive root
+- `BaseFolder`: Returns the path to strip from queue names. It is also stored in each queue record
 
-**Returns:** Number of files added to the queue
+#### `AddSelectedFiles`
+
+Adds the result of a `FILEDIALOG` to the queue, with each file's date, time and size. Records already in the queue are kept.
+
+```clarion
+AddSelectedFiles(*CSTRING Found, *ZipQueueType FileQueue)
+```
+
+**Parameters:**
+- `Found`: A full file path, or `folder|name1|name2...` for a multiple selection
+- `FileQueue`: Queue to add the files to
 
 ### File Selection Operations
 
@@ -128,7 +140,7 @@ SelectZipFolder(*ZipQueueType FileQueue, BYTE IncludeBaseFolder=TRUE, *CSTRING B
 **Parameters:**
 - `FileQueue`: Queue to add selected folder and its contents to
 - `IncludeBaseFolder`: TRUE to include the folder itself in the ZIP, FALSE to make folder contents the root
-- `BaseFolder`: Base folder path for relative paths in ZIP
+- `BaseFolder`: Returns the path to strip from queue names
 
 **Returns:** TRUE if a folder was selected, FALSE if cancelled
 
@@ -165,7 +177,7 @@ SelectFile(String Title, String FileTypeSelection)
 ### Path Manipulation
 
 ```clarion
-MyFileUtils ZipFileUtilitiesClass
+MyFileUtils &ZipFileUtilitiesClass
 FilePath STRING(260)
 DirPath STRING(260)
 FileName STRING(260)
@@ -180,7 +192,7 @@ FilePath = 'C:\Documents\Reports\Annual\2025\Q1Report.pdf'
 ! Extract directory path and file name
 DirPath = MyFileUtils.PathOnly(FilePath)    ! 'C:\Documents\Reports\Annual\2025'
 FileName = MyFileUtils.FileNameOnly(FilePath)  ! 'Q1Report.pdf'
-FileExt = MyFileUtils.GetFileExtension(FilePath)  ! '.pdf'
+FileExt = MyFileUtils.GetFileExtension(FilePath)  ! 'PDF'
 
 ! Clean up
 DISPOSE(MyFileUtils)
@@ -189,10 +201,11 @@ DISPOSE(MyFileUtils)
 ### Directory Operations
 
 ```clarion
-MyFileUtils ZipFileUtilitiesClass
+MyFileUtils &ZipFileUtilitiesClass
 DirPath STRING(260)
+FolderPath CSTRING(FILE:MaxFilePath+1)
 FileQ ZipQueueType
-BaseFolder STRING(260)
+BaseFolder CSTRING(FILE:MaxFilePath+1)
 
 ! Create a new instance
 MyFileUtils &= NEW ZipFileUtilitiesClass
@@ -205,11 +218,10 @@ ELSE
   MESSAGE('Error creating directory')
 END
 
-! Scan a directory for files
-BaseFolder = 'C:\Documents'
-DirPath = 'C:\Documents\Reports'
-FileCount = MyFileUtils.ScanFolderRecursively(DirPath, FileQ, BaseFolder, BaseFolder)
-MESSAGE('Found ' & FileCount & ' files in the directory')
+! Add a folder and its contents to the queue
+FolderPath = 'C:\Documents\Reports'
+MyFileUtils.AddZipFolder(FolderPath, FileQ, TRUE, BaseFolder)
+MESSAGE('The queue holds ' & RECORDS(FileQ) & ' files and folders')
 
 ! Clean up
 DISPOSE(MyFileUtils)
@@ -218,11 +230,10 @@ DISPOSE(MyFileUtils)
 ### File Selection Operations
 
 ```clarion
-MyFileUtils ZipFileUtilitiesClass
+MyFileUtils &ZipFileUtilitiesClass
 FileQ ZipQueueType
 FilePath STRING(260)
-FolderPath STRING(260)
-BaseFolder STRING(260)
+BaseFolder CSTRING(FILE:MaxFilePath+1)
 
 ! Create a new instance
 MyFileUtils &= NEW ZipFileUtilitiesClass
@@ -235,7 +246,6 @@ ELSE
 END
 
 ! Select a folder to add to a ZIP
-BaseFolder = 'C:\'
 IF MyFileUtils.SelectZipFolder(FileQ, TRUE, BaseFolder)
   MESSAGE('Folder selected and added to queue')
 ELSE
@@ -272,12 +282,7 @@ The `ZipFileUtilitiesClass` includes several optimizations:
    - Removes duplicate separators
    - Improves performance for operations on many files
 
-2. **Batch Directory Scanning**: Processes directories in batches
-   - Uses a batch size of 100 files for better performance
-   - Reduces overhead for scanning large directories
-   - Improves memory usage for large file sets
-
-3. **Retry Logic**: Implements retry logic for directory creation
+2. **Retry Logic**: Implements retry logic for directory creation
    - Handles transient file system errors
    - Increases delay between retries
    - Improves reliability in network environments

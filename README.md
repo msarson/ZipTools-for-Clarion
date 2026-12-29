@@ -4,7 +4,7 @@
 [![Stars](https://img.shields.io/github/stars/msarson/ZipTools-for-Clarion?style=social)](https://github.com/msarson/ZipTools-for-Clarion/stargazers)
 # ZipTools-for-Clarion Optimized ZIP Library🗜️
 
-Modern ZIP/UNZIP for Clarion: multi-threaded, password support, progress reporting.
+Modern ZIP/UNZIP for Clarion: multi-threaded ZIP creation, password support, progress reporting.
 
 A high-performance ZIP library for Clarion applications that provides simple interfaces for creating, manipulating, and extracting ZIP files.
 
@@ -153,12 +153,16 @@ Used for creating ZIP files with `CreateZipFile`:
 ```clarion
 ZipOpts LIKE(ZipOptionsType)
 ZipOpts.ZipName = 'C:\Output\MyArchive.zip'  ! Name of the ZIP file to create
-ZipOpts.Threads = 8                          ! Number of worker threads (default: 8)
+ZipOpts.Threads = 8                          ! Number of worker threads, 1-8 (left at 0: 1)
 ZipOpts.Password = 'SecretPassword'          ! Optional password for encryption
 ZipOpts.Overwrite = CZ_ZIP_OVERWRITE_ASK     ! Overwrite behavior
 ZipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 ZipOpts.Comment = 'Archive created by ZipToolsClass'  ! Optional ZIP comment
 ```
+
+If `Comment` is blank, `MyZip.Comment` is used. When appending with both blank, the comment already in the ZIP is kept.
+
+`CreateZipFile` returns 0 on success, otherwise the number of errors. `MyZip.Errors.GetErrorMessage()` gives the error and `MyZip.ErrorFile` the file it is about.
 
 **Overwrite Options:**
 - `CZ_ZIP_OVERWRITE_ASK` (0): Ask user before overwriting
@@ -169,11 +173,24 @@ ZipOpts.Comment = 'Archive created by ZipToolsClass'  ! Optional ZIP comment
 **Note on Compression:**
 The library uses an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size:
 
-1. If file extension is one of the already-compressed formats (PNG, JPG, JPEG, GIF, ZIP, RAR, etc.) → use STORE method (no compression)
-2. If file is <1 KB → use STORE method
+1. If file extension is one of the already-compressed formats (PNG, JPG, JPEG, GIF, ZIP, RAR, MP3, MP4, PACK, JAR, APK, AAC, WEBP, PDF, DOCX, XLSX, PPTX, OGG, 7Z, BZ2, GZ, TGZ, EPUB, MOBI) → use STORE method (no compression)
+2. If file is under 1024 bytes → use STORE method
 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG → use level 9 (maximum compression)
-4. If file size is >50 MB and extension is EXE, DLL, BIN → use level 1 (fastest)
+4. If file is over 50 MB (52,428,800 bytes) and extension is EXE, DLL, BIN → use level 1 (fastest)
 5. Otherwise → use level 6 (balanced default)
+
+### Files and Names
+
+- Each file keeps the date and time it has on disk. Folders, including empty ones, get their own entry.
+- A queue record's `BaseFolder` is stripped from its file name, and wins over `MyZip.BaseFolder`.
+- If two files would get the same name in the ZIP, the first is stored and the others are left out (error -1008).
+- Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
+- Names are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting (error -214 otherwise).
+- ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
+
+### Passwords
+
+ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported.
 
 ### UnzipOptionsType
 
@@ -183,7 +200,7 @@ Used for extracting ZIP files with `ExtractZipFile`:
 UnzipOpts LIKE(UnzipOptionsType)
 UnzipOpts.ZipName = 'C:\Input\Archive.zip'     ! Name of the ZIP file to extract
 UnzipOpts.OutputFolder = 'C:\Output\Files'     ! Folder to extract files to
-UnzipOpts.Threads = 8                          ! Number of worker threads (0=auto)
+UnzipOpts.Threads = 1                          ! Not used: extraction uses one thread
 UnzipOpts.Password = 'SecretPassword'          ! Optional password for encrypted ZIPs
 UnzipOpts.Overwrite = UZ_OVERWRITE_SILENT      ! Overwrite behavior
 UnzipOpts.ShowProgress = TRUE                  ! Whether to show progress window
@@ -195,6 +212,10 @@ UnzipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 - `UZ_OVERWRITE_SILENT` (2): Overwrite existing files without asking
 
 > **Changed after 1.4.0:** earlier versions ignored this option and always overwrote. Programs that run unattended must now set `UZ_OVERWRITE_SILENT`, or they will wait for an answer.
+
+### Listing a ZIP
+
+`MyZip.Reader` has `GetZipContents`, `GetZipFileCount`, `GetZipTotalSize` and `GetZipTotalBytes`. `GetZipTotalBytes` returns a REAL and works for any size; `GetZipTotalSize` returns a LONG and gives -1 with error -212 for 2 GB or more. See [ZipReaderClass](docs/ZipReaderClass.md).
 
 ## Detailed Documentation
 
@@ -213,9 +234,9 @@ This repository includes the required zLib DLL files:
 - `zlib1.dll` - Standard zLib library
 - `zlibwapi.dll` - Windows API version of zLib
 
-These DLLs were compiled from the latest zLib version and are ready to use with the library. The library dynamically loads these DLLs at runtime, which provides better compatibility and flexibility when deploying your application. The core zLib functions will first try to use zlib1.dll if available, and fall back to zlibwapi.dll if needed.
+**Ship both DLLs with your application.** The `zlibwapi.dll` in this repository does not contain the core zLib functions and needs `zlib1.dll`.
 
-This dynamic loading approach was specifically designed to ensure backward compatibility with third-party tools (particularly from CapeSoft) that ship with their own versions of the zlib DLLs. This means you can use ZipTools alongside other Clarion tools without DLL conflicts.
+The library loads these DLLs at runtime, from the program's folder first. The core zLib functions are taken from zlib1.dll if it is there, otherwise from zlibwapi.dll. `zlib1.dll` is optional only with a `zlibwapi.dll` that contains the core functions, such as the one that comes with other Clarion tools. If a DLL is missing, the program keeps running and the operation fails with error -213.
 
 ## Installation and Usage
 
@@ -271,7 +292,7 @@ To add ZipToolsClass to a hand-coded project (with no APP and hence no Global Ex
 
 This library contains an updated version of zlib1.dll and zlibwapi.dll. Some third-party tools (like StringTheory from CapeSoft) contain an earlier version of these DLLs in the clarion\accessories\bin directory. If you are adding this library to your application, be aware that the shipping DLLs may be overwritten by the older version when deploying your application.
 
-The good news is that the library will work with either version of the DLLs as it dynamically loads them at runtime. This eliminates the need for the static library files (zlib1.lib and zlibwapi.lib) that were previously required, and ensures compatibility with environments where different versions of the zlib DLLs might be present.
+The library also loads the older versions, so no static library files (zlib1.lib and zlibwapi.lib) are needed. However, **extracting password-protected ZIPs does not work with the older (2010) `zlibwapi.dll`**; creating them does.
 
 ### Testing
 
@@ -279,13 +300,11 @@ The repository includes a ZipClassTesting solution that can be used for testing 
 
 ### Third-Party Tool Compatibility
 
-**Capesoft StringTheory**: Some third-party tools, specifically Capesoft StringTheory, ship with zLib version 1.2.8. The zLib library generally maintains good backward compatibility, so this version should be compatible with the core functionality used in this ZIP library. However:
+**Capesoft StringTheory**: Some third-party tools, specifically Capesoft StringTheory, ship with zLib version 1.2.8. ZipTools can use these DLLs, with these limits:
 
-- Some newer features added after version 1.2.8 may not be available
-- Performance improvements in newer versions won't be present
-- Bug fixes in newer versions might affect behavior in edge cases
-
-The dynamic loading approach in ZipApiWrapper has been specifically designed to work with these older versions of the DLLs. If you're using Capesoft StringTheory in the same application, you can use both libraries without conflicts, as ZipTools will adapt to the available DLL versions.
+- Extracting password-protected ZIPs does not work with the older (2010) `zlibwapi.dll`
+- Storing files of 4 GB or more may need a newer `zlibwapi.dll` (error -1009)
+- Performance improvements and bug fixes of newer versions won't be present
 
 ## zlib Library Attribution
 

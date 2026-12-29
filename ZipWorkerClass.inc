@@ -43,7 +43,7 @@ Options         LIKE(ZipOptionsType)
 FilesDone           LONG        ! Files handled so far, including failed ones (for the progress bar)
 Finished            BYTE        ! TRUE once the thread will never touch this object again: only then may it be disposed
 
-! BaseFolder is now defined above and no longer commented out
+! Constructor and Destructor
 Construct           PROCEDURE()
 Destruct            PROCEDURE()
 ! Legacy initialization method - replaced by InitThreadData

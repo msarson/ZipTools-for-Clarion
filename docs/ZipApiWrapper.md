@@ -33,17 +33,19 @@ LoadLibs()
 ```
 
 This method:
-1. Attempts to load zlibwapi.dll (required)
-2. Attempts to load zlib1.dll (optional, may not be available on older installations)
-3. Resolves all function pointers for ZIP and UNZIP functions from zlibwapi.dll
-4. Resolves core zLib functions (deflateInit2_, deflate, deflateEnd, crc32) with a fallback mechanism:
-   - First tries to load from zlib1.dll if available
-   - Falls back to zlibwapi.dll if zlib1.dll is not available or the function is not found
+1. Loads zlibwapi.dll (required), from the program's folder first, then by the normal Windows search
+2. Loads zlib1.dll (optional only if zlibwapi.dll has the core functions)
+3. Resolves all function pointers for ZIP and UNZIP functions from zlibwapi.dll. The Zip64 functions are optional, because older DLLs do not have them
+4. Resolves core zLib functions (deflateInit2_, deflate, deflateEnd, crc32), all four from the same DLL:
+   - from zlib1.dll if it is there
+   - otherwise from zlibwapi.dll
 5. Returns LEVEL:Benign on success or LEVEL:Notify on failure
+
+A missing DLL does not stop the program: the operation fails with error -213. The `zlibwapi.dll` shipped with this library does not contain the core functions, so ship `zlib1.dll` with it.
 
 The implementation uses two helper methods:
 - `BindFunc`: Binds a function from a specific DLL
-- `BindCoreFunc`: Tries to bind a core zLib function from zlib1.dll first, then falls back to zlibwapi.dll
+- `BindCoreFunc`: Binds a core zLib function from zlib1.dll, or from zlibwapi.dll
 
 This dynamic loading approach eliminates the need for static library files (zlib1.lib and zlibwapi.lib) and provides better compatibility with environments where different versions of the zlib DLLs might be present, such as when using CapeSoft tools alongside ZipTools.
 
@@ -114,6 +116,27 @@ zipOpenNewFileInZip3(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CS
 - `crcForCrypting`: CRC of uncompressed data (required if password is used)
 
 **Returns:** 0 on success, error code on failure
+
+#### `zipOpenNewEntry`
+
+Opens a new entry. This is the method the library uses.
+
+```clarion
+zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64)
+```
+
+**Parameters:**
+- `zipFile`: Handle to the open ZIP file
+- `filename`: Name of the entry, in the Windows code page. A name that is not plain ASCII is stored as UTF-8 and marked as such
+- `zipfi`: File information structure
+- `method`, `level`: Compression method and level
+- `password`: Password, blank for none
+- `crcForCrypting`: CRC of the uncompressed data (required if a password is used)
+- `zip64`: 1 for files of 4 GB and more
+
+**Returns:** 0 on success, error code on failure
+
+`ConvertName(FromCodePage, ToCodePage, Source, Dest)` converts a name between code pages, and `IsUtf8(Source)` tests whether a name is valid UTF-8.
 
 #### `zipWriteInFileInZip`
 
@@ -232,6 +255,16 @@ unzGetCurrentFileInfo(LONG unzFile, *UnzipFileInfoType pfile_info, *CSTRING file
 - `extraFieldBufferSize`: Size of the extra field buffer
 - `comment` (optional): Buffer to receive file comment
 - `commentBufferSize`: Size of the comment buffer
+
+**Returns:** 0 on success, error code on failure
+
+#### `unzGetCurrentFileSize`
+
+Gets the uncompressed size of the current file, also above 4 GB.
+
+```clarion
+unzGetCurrentFileSize(LONG unzFile, *REAL UncompressedSize)
+```
 
 **Returns:** 0 on success, error code on failure
 
@@ -379,7 +412,11 @@ The wrapper also provides access to several Windows API functions for file opera
 - `CreateDirectory`: Creates a directory
 - `DeleteFile`: Deletes a file
 - `GetCurrentDirectory`: Gets the current directory
-- `GetFileSize`: Gets the size of a file
+- `GetFileSize`, `GetFileSize64`: Gets the size of a file
+- `RewindFile`: Moves back to the start of a file
+- `SetFileDosTime`, `GetFileDosTime`: Sets or gets the date and time of a file
+- `GetFileAttributes`, `GetFullPathName`: Gets the attributes or full path of a file
+- `ReplaceFile`, `MoveFileEx`: Replaces or moves a file
 - `FlushFileBuffers`: Flushes file buffers to disk
 - `MemCpy`: Copies memory from one location to another
 - `ODS`: Outputs a debug string
@@ -390,7 +427,7 @@ The wrapper also provides access to several Windows API functions for file opera
 
 #### `Trace`
 
-Outputs debug messages.
+Outputs debug messages when CZ_TRACEON is set to 1 in ZipEquates.inc.
 
 ```clarion
 Trace(STRING Message)
@@ -482,14 +519,16 @@ END
 - `CZ_ZIP_BADZIPFILE` (-103): Bad zip file
 - `CZ_ZIP_INTERNALERROR` (-104): Internal error
 
+See [ZipErrorClass](ZipErrorClass.md) for the full list.
+
 ## Usage Example
 
 This class is typically used internally by the higher-level classes (`ZipToolsClass`, `ZipWriterClass`, and `ZipReaderClass`), but can be used directly for more advanced operations:
 
 ```clarion
-MyZipApi ZipApiWrapper
+MyZipApi &ZipApiWrapper
 ZipHandle LONG
-FileName CSTRING(FILE:MaxFileName+1)
+FileName CSTRING(FILE:MaxFilePath+1)
 FileData STRING(1048576)  ! 1MB buffer
 BytesRead LONG
 
