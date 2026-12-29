@@ -107,6 +107,8 @@ CZ_ZIP_ERR_INTERNAL            EQUATE(-211)   ! Internal error in compression pr
 
 !*************************************************************************
 ! Thread Notification Codes
+! No longer sent or used: CreateZipFile reads the results from its workers.
+! Kept so that existing code still compiles.
 !*************************************************************************
 CZ_ZIP_NOTIFY:ThreadComplete    EQUATE(1001)  ! Thread has completed processing
 CZ_ZIP_NOTIFY:ThreadProgress    EQUATE(1002)  ! Thread has processed a file
@@ -140,7 +142,7 @@ CZ_ZIP_OVERWRITE_APPEND     EQUATE(3)  ! Append to existing zip (created if it d
 ! Unzip Overwrite behaviour
 !====================================
 UZ_OVERWRITE_ASK         EQUATE(0)  ! Prompt user if file exists
-UZ_OVERWRITE_FAIL        EQUATE(1)  ! Skip file if it exists
+UZ_OVERWRITE_FAIL        EQUATE(1)  ! Keep existing files, extract the rest, return -1002
 UZ_OVERWRITE_SILENT      EQUATE(2)  ! Overwrite existing files without asking
 
 CZ_END_OF_LIST  EQUATE(-100)

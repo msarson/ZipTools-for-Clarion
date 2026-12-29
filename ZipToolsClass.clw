@@ -257,7 +257,7 @@ Workers                     QUEUE                    ! this call's workers; neve
 Ref                           &ZipWorkerClass
                             END
 ZipMutex                    &IMutex
-AllCompleted                BYTE
+AllFinished                BYTE
 FilesDone                   LONG
 StartErrors                 LONG                     ! workers that could not be created
 w                           LONG
@@ -268,7 +268,7 @@ MAX_THREADS                 EQUATE(8)
 UserResponse                LONG
 ZipPath                     CSTRING(FILE:MaxFileName + 1)
 FileUtility                 ZipFileUtilitiesClass
-Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(10)
+Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                             END
 TotalFileSize               ULONG 
@@ -413,26 +413,22 @@ TotalFileSize               ULONG
           ! No thread will ever report for this worker, so report for it
           Self.Trace('Failed to start thread ' & i) 
           td.ErrorCount += 1
-          td.Completed = TRUE
-          td.Finished  = TRUE
+          td.Finished = TRUE
         ELSE
           Self.Trace('Thread ' & i & ' started') 
         END
       END
 
-    OF EVENT:Notify
-      ! Only a wake-up. Notifications go to whichever window is on top of this
-      ! thread, so one can be missed; the results are read from the workers.
     END
 
-    ! Checked on every event, so the timer notices completion when no
-    ! notification arrives (or when no thread could be started at all).
+    ! The workers send no events: a NOTIFY goes to whichever window is on top of
+    ! this thread, which could be the caller's own. The timer keeps this running.
     DO CheckWorkers
     IF Options.ShowProgress AND ?PROGRESS1{PROP:Progress} <> FilesDone
       ?PROGRESS1{PROP:Progress} = FilesDone
       DISPLAY(?PROGRESS1)
     END
-    IF AllCompleted THEN BREAK.
+    IF AllFinished THEN BREAK.
   END
 
   ! Never go on while a worker thread is running: it uses the zip handle, the
@@ -505,12 +501,12 @@ TotalFileSize               ULONG
   RETURN ErrorCount
 
 CheckWorkers ROUTINE
-  AllCompleted = CHOOSE(RECORDS(Workers) + StartErrors >= ThreadCount, TRUE, FALSE)
+  AllFinished = CHOOSE(RECORDS(Workers) + StartErrors >= ThreadCount, TRUE, FALSE)
   FilesDone = 0
   LOOP w = 1 TO RECORDS(Workers)
     GET(Workers, w)
     td &= Workers.Ref
-    IF NOT td.Completed THEN AllCompleted = FALSE.
+    IF NOT td.Finished THEN AllFinished = FALSE.
     FilesDone += td.FilesDone
   END
 
@@ -704,6 +700,8 @@ Crc                     ULONG
 zip_fileinfo            LIKE(zip_fileinfo_s)
 STime                   STRING(8),AUTO
 RelativePath            CSTRING(FILE:MaxFilePath+1)
+FullName                CSTRING(FILE:MaxFilePath+1)  ! File name with single backslashes only
+BasePrefix              CSTRING(FILE:MaxFilePath+2)  ! BaseFolder, always ending in a backslash
 MutexAcquired           BYTE
 UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
@@ -728,7 +726,7 @@ FileExt                 CSTRING(10)  ! For storing file extension
   IF ThreadContext.FileQueue &= NULL OR ThreadContext.ZipApi &= NULL OR ThreadContext.Writer &= NULL OR |
      ThreadContext.Errors &= NULL OR ThreadContext.StringUtils &= NULL
     ThreadContext.ErrorCount += 1
-    DO SignalDone
+    ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
     RETURN
   END
   
@@ -744,10 +742,13 @@ FileExt                 CSTRING(10)  ! For storing file extension
   
   RecordQueueCount = RECORDS(ThreadContext.FileQueue)
   IF RecordQueueCount = 0
-    DO SignalDone
+    ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
     RETURN
   END
   
+  ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
+  BasePrefix = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.BaseFolder)
+
   LOOP i = 1 TO RecordQueueCount
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
@@ -885,20 +886,19 @@ FileExt                 CSTRING(10)  ! For storing file extension
    zip_fileinfo.external_fa      = 0
    
    ! Relative path
-   IF ThreadContext.BaseFolder <> ''
-     IF SUB(ThreadContext.FileQueue.ZipFileName,1,LEN(CLIP(ThreadContext.BaseFolder))) = CLIP(ThreadContext.BaseFolder)
-       RelativePath = SUB(ThreadContext.FileQueue.ZipFileName, LEN(CLIP(ThreadContext.BaseFolder))+1, LEN(CLIP(ThreadContext.FileQueue.ZipFileName)) - LEN(CLIP(ThreadContext.BaseFolder)))
-     ELSE
-       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(ThreadContext.FileQueue.ZipFileName)
-     END
+   FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
+   IF BasePrefix <> '' AND SUB(FullName, 1, LEN(BasePrefix)) = BasePrefix
+     RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
+   ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
+     RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
    ELSE
-     IF INSTRING(':', ThreadContext.FileQueue.ZipFileName) > 0 OR ThreadContext.FileQueue.ZipFileName[1:1] = '\'
-       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(ThreadContext.FileQueue.ZipFileName)
-     ELSE
-       RelativePath = ThreadContext.FileQueue.ZipFileName
-     END
+     RelativePath = FullName
    END
-   
+   ! An entry name must never start with a separator
+   LOOP WHILE SUB(RelativePath, 1, 1) = '\'
+     RelativePath = SUB(RelativePath, 2, LEN(RelativePath) - 1)
+   END
+
    ! Validate buffer before writing
    IF ThreadContext.CompBuf &= NULL OR LEN(ThreadContext.CompBuf) = 0
      ThreadContext.Trace('CreateZipFile: ERROR - Cannot write empty or NULL buffer for ' & ThreadContext.FileQueue.ZipFileName)
@@ -934,11 +934,5 @@ FileExt                 CSTRING(10)  ! For storing file extension
  ThreadContext.Trace('Thread ' & ThreadNum & ' elapsed time: ' & FORMAT(ThreadContext.ElapsedTime, @n5.2) & ' seconds')
  ThreadContext.Trace('Thread ' & ThreadNum & ' processed ' & ProcessedFiles & ' files')
  
- DO SignalDone
+ ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
  RETURN
-
-SignalDone ROUTINE
-  ThreadContext.Completed = TRUE
-  NOTIFY(CZ_ZIP_NOTIFY:ThreadComplete, ThreadContext.CallerThread, ThreadContext.ThreadNumber)
-  ! Must be the very last use of ThreadContext: the caller may dispose it now
-  ThreadContext.Finished = TRUE

@@ -40,7 +40,6 @@ SourceQueue         &ZipQueueType       ! Reference to the source file queue
 BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder path for relative paths in ZIP
 Options         LIKE(ZipOptionsType)
 FilesDone           LONG        ! Files handled so far, including failed ones (for the progress bar)
-Completed           BYTE        ! TRUE once the results above are final
 Finished            BYTE        ! TRUE once the thread will never touch this object again: only then may it be disposed
 
 ! BaseFolder is now defined above and no longer commented out
