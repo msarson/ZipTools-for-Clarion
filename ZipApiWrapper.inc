@@ -82,7 +82,8 @@ ZipApiWrapper    CLASS(ZipErrorClass),TYPE,MODULE('ZipApiWrapper.clw'),LINK('Zip
 ! Constructor and Destructor
 Construct               PROCEDURE()
 Destruct                PROCEDURE()
-LoadLibs                PROCEDURE(),LONG
+LoadLibs                PROCEDURE(),LONG,PROC   ! LEVEL:Benign when both DLLs are ready; safe to call again after a failure
+LoadOneLib              PROCEDURE(STRING DllName),UNSIGNED,PRIVATE
 
 BindFunc PROCEDURE(*LONG fp, LONG hDll, STRING funcName, LONG curResult),LONG,PROC
 BindCoreFunc PROCEDURE(*LONG fp, LONG phZlib1, LONG phZlibWapi, STRING funcName, LONG curResult),LONG

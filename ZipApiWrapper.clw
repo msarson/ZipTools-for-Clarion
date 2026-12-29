@@ -77,6 +77,8 @@
               cz_memcpy(LONG lpDest,LONG lpSource,LONG nCount),LONG,PROC,NAME('_memcpy')
               cz_GetFileSize(LONG hFile, LONG lpFileSizeHigh),ULONG,PASCAL,RAW,NAME('GetFileSize')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
+              cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
+              cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
               cz_GetProcAddress(ulong hModule, *cstring lpProcName), ulong, pascal, raw, name('GetProcAddress'), dll(1)
             END
             
@@ -117,7 +119,9 @@ fp_crc32  UNSIGNED,NAME('cz_crc32')
 
 !================================================================
 ! Binding guard. The handles and pointers above are shared by every thread in
-! the process, so they are bound once, under BindLock, and never cleared.
+! the process, so they are bound once, under BindLock, and never cleared after
+! that. Until LibsBound is set nothing may call through them: every method that
+! uses the DLLs calls LoadLibs first.
 ! BindLockInit creates the lock at program start, before any thread is started.
 ! It is deliberately never destroyed: a global ZipToolsClass may outlive it.
 !================================================================
@@ -138,10 +142,8 @@ BindLockInit.Construct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipApiWrapper.Construct   PROCEDURE()
   CODE
-  IF Self.LoadLibs() <> LEVEL:BENIGN
-    HALT(0,'ZipApiWrapper: Failed to load zlibwapi.dll')
-  END
-  ! Nothing to initialize
+  ! A failure is not fatal here: each operation tries again and reports it
+  Self.LoadLibs()
 
 !--------------------------------------------------------------------
 ! Destructor - Class destructor
@@ -150,8 +152,16 @@ ZipApiWrapper.Destruct    PROCEDURE()
   CODE
   ! Nothing to clean up
 
+!--------------------------------------------------------------------
+! LoadLibs - Loads both DLLs and binds their functions, once per process
+!
+! After a failure nothing stays loaded, so the next call starts again.
+!
+! Returns:
+!   LEVEL:Benign if everything is ready. Otherwise LEVEL:Notify, and the error
+!   code is CZ_ZIP_ERR_DLL
+!--------------------------------------------------------------------
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
-cName     CSTRING(64)
 Result    LONG
 
   CODE
@@ -168,24 +178,26 @@ Result    LONG
     RETURN LEVEL:Benign
   END
 
-  IF hZlibWapi = 0
-    cName = 'zlibwapi.dll'
-    hZlibWapi = cz_LoadLibrary(cName)
-    IF hZlibWapi = 0
-      Self.Trace('LoadLibs: Failed to load ' & CLIP(cName))
-      BindLock.Release()
-      RETURN LEVEL:Notify
-    END
+  hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
+  hZlib1    = Self.LoadOneLib('zlib1.dll')
+  Result = CHOOSE(hZlibWapi <> 0 AND hZlib1 <> 0, LEVEL:Benign, LEVEL:Notify)
+  IF Result = LEVEL:Benign
+    DO BindAll
   END
 
-  IF hZlib1 = 0
-    cName = 'zlib1.dll'
-    hZlib1 = cz_LoadLibrary(cName)
-    ! may still be 0 on older ST installs
+  IF Result = LEVEL:Benign
+    LibsBound = TRUE                     ! only after every pointer is set
+  ELSE
+    IF hZlibWapi THEN cz_FreeLibrary(hZlibWapi).
+    IF hZlib1 THEN cz_FreeLibrary(hZlib1).
+    hZlibWapi = 0
+    hZlib1 = 0
+    Self.SetError('LoadLibs: zlibwapi.dll or zlib1.dll is missing or cannot be used', CZ_ZIP_ERR_DLL)
   END
+  BindLock.Release()
+  RETURN Result
 
-  Result = LEVEL:Benign
-
+BindAll ROUTINE
   ! ---------------- ZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_zipOpen,                  hZlibWapi, 'zipOpen', Result)
   Result = Self.BindFunc(fp_zipWriteInFileInZip,      hZlibWapi, 'zipWriteInFileInZip', Result)
@@ -199,27 +211,50 @@ Result    LONG
   ! ---------------- UNZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_unzOpen,                  hZlibWapi, 'unzOpen', Result)
   Result = Self.BindFunc(fp_unzClose,                 hZlibWapi, 'unzClose', Result)
-  Result = Self.BindFunc(fp_unzGetGlobalInfo,         hZlibWapi, 'unzGetGlobalInfo', Result)
+  fp_unzGetGlobalInfo = 0                ! optional; may be left from an earlier attempt
+  Self.BindFunc(fp_unzGetGlobalInfo,                  hZlibWapi, 'unzGetGlobalInfo', Result)
   Result = Self.BindFunc(fp_unzGoToFirstFile,         hZlibWapi, 'unzGoToFirstFile', Result)
   Result = Self.BindFunc(fp_unzGoToNextFile,          hZlibWapi, 'unzGoToNextFile', Result)
   Result = Self.BindFunc(fp_unzOpenCurrentFilePassword,hZlibWapi,'unzOpenCurrentFilePassword', Result)
   Result = Self.BindFunc(fp_unzGetCurrentFileInfo,    hZlibWapi, 'unzGetCurrentFileInfo', Result)
-  Self.BindFunc(fp_unzGetCurrentFileInfo64,           hZlibWapi, 'unzGetCurrentFileInfo64', Result)   ! Optional: older DLLs do not have it
+  fp_unzGetCurrentFileInfo64 = 0         ! optional, as above: older DLLs do not have it
+  Self.BindFunc(fp_unzGetCurrentFileInfo64,           hZlibWapi, 'unzGetCurrentFileInfo64', Result)
   Result = Self.BindFunc(fp_unzOpenCurrentFile,       hZlibWapi, 'unzOpenCurrentFile', Result)
   Result = Self.BindFunc(fp_unzReadCurrentFile,       hZlibWapi, 'unzReadCurrentFile', Result)
   Result = Self.BindFunc(fp_unzCloseCurrentFile,      hZlibWapi, 'unzCloseCurrentFile', Result)
 
-  ! ---------------- CORE ZLIB API (prefer zlib1.dll, fallback to zlibwapi.dll)
+  ! ---------------- CORE ZLIB API (zlib1.dll; zlibwapi.dll only if a function is not there)
   Result = Self.BindCoreFunc(fp_deflateInit2_, hZlib1, hZlibWapi, 'deflateInit2_', Result)
   Result = Self.BindCoreFunc(fp_deflate,       hZlib1, hZlibWapi, 'deflate',       Result)
   Result = Self.BindCoreFunc(fp_deflateEnd,    hZlib1, hZlibWapi, 'deflateEnd',    Result)
   Result = Self.BindCoreFunc(fp_crc32,         hZlib1, hZlibWapi, 'crc32',         Result)
 
-  IF Result = LEVEL:Benign
-    LibsBound = TRUE                     ! only after every pointer is set
+
+!-------------------------------
+! Helper: load a DLL from the program's own folder, or else through the normal
+! search. Returns 0 if it is not found or cannot be loaded.
+!-------------------------------
+ZipApiWrapper.LoadOneLib  PROCEDURE(STRING DllName)!,UNSIGNED
+Path      CSTRING(FILE:MaxFilePath+1)
+PathLen   LONG,AUTO
+hDll      UNSIGNED
+  CODE
+  PathLen = cz_GetModuleFileName(0, Path, SIZE(Path))
+  IF PathLen > 0 AND PathLen < SIZE(Path) - 1
+    PathLen = INSTRING('\', Path, -1, PathLen)
+    IF PathLen > 0 AND PathLen + LEN(CLIP(DllName)) < SIZE(Path)
+      Path = SUB(Path, 1, PathLen) & CLIP(DllName)
+      hDll = cz_LoadLibrary(Path)
+    END
   END
-  BindLock.Release()
-  RETURN Result
+  IF hDll = 0
+    Path = CLIP(DllName)
+    hDll = cz_LoadLibrary(Path)
+  END
+  IF hDll = 0
+    Self.Trace('LoadLibs: Failed to load ' & CLIP(DllName))
+  END
+  RETURN hDll
 
 
 !-------------------------------
@@ -268,11 +303,13 @@ ProcAddr LONG
 
 ZipApiWrapper.zipOpen PROCEDURE(*CSTRING ZipFileName, LONG appendmode)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_zipOpen(ZipFileName, appendmode)
 
 ZipApiWrapper.zipWriteInFileInZip PROCEDURE(LONG zipHandle, LONG pBuf, ULONG len)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
 
   RetValue = cz_zipWriteInFileInZip(zipHandle, pBuf, len)
   IF RetValue < 0
@@ -284,6 +321,7 @@ RetValue                            LONG
 ZipApiWrapper.zipCloseFileInZipRaw    PROCEDURE(LONG zipFile, LONG uncompressed_size, ULONG crc32)
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_zipCloseFileInZipRaw(zipFile, uncompressed_size, crc32)
   IF RetValue < 0
     Self.SetError('ZipApiWrapper: zipCloseFileInZipRaw', RetValue)
@@ -293,6 +331,7 @@ RetValue                                LONG
 ZipApiWrapper.zipCloseFileInZip   PROCEDURE(LONG zipFile)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_zipCloseFileInZip(zipFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: zipCloseFileInZip', RetValue)
@@ -302,6 +341,7 @@ RetValue                            LONG
 ZipApiWrapper.zipClose    PROCEDURE(LONG zipFile, *CSTRING global_comment)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   ! NULL keeps the comment of an archive opened for append; '' would erase it
   RetValue = cz_zipClose(zipFile, CHOOSE(global_comment = '', CZ_NULL, ADDRESS(global_comment)))
   IF RetValue < 0
@@ -317,6 +357,7 @@ globPtr                             LONG
 cmtPtr                              LONG
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   fnPtr  = CHOOSE(LEN(CLIP(filename))=0, CZ_NULL, ADDRESS(filename))
   zfPtr  = ADDRESS(zipfi)
   locPtr = CHOOSE(LEN(CLIP(extrafield_local))=0, CZ_NULL, ADDRESS(extrafield_local))
@@ -353,6 +394,7 @@ globPtr                                 LONG
 cmtPtr                                  LONG
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   fnPtr  = CHOOSE(LEN(CLIP(filename))=0, CZ_NULL, ADDRESS(filename))
   zfPtr  = ADDRESS(zipfi)
   locPtr = CHOOSE(LEN(CLIP(extrafield_local))=0, CZ_NULL, ADDRESS(extrafield_local))
@@ -397,6 +439,7 @@ cmtPtr                                  LONG
 pwdPtr                                  LONG
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   IF password <> ''
     WindowBits = 15
     MemLevel  = 8
@@ -437,11 +480,13 @@ TracezipOpenNewFileInZip3Error    Routine
 !--------------------------------------------------------------------
 ZipApiWrapper.unzOpen PROCEDURE(*CSTRING ZipFileName)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_unzOpen(ZipFileName)
 
 ZipApiWrapper.unzClose    PROCEDURE(LONG unzFile)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_unzClose(unzFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: unzClose error: ', RetValue)
@@ -455,9 +500,10 @@ size_comment                          ULONG
                                     END
 RetValue                            LONG,AUTO
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_unzGoToFirstFile(unzFile)
   ! The DLL reports an archive without entries as damaged
-  IF RetValue = CZ_ZIP_BADZIPFILE
+  IF RetValue = CZ_ZIP_BADZIPFILE AND fp_unzGetGlobalInfo <> 0
     IF cz_unzGetGlobalInfo(unzFile, ADDRESS(GlobalInfo)) = CZ_Z_OK AND GlobalInfo.number_entry = 0
       RetValue = CZ_END_OF_LIST
     END
@@ -466,12 +512,14 @@ RetValue                            LONG,AUTO
 
 ZipApiWrapper.unzGoToNextFile PROCEDURE(LONG unzFile)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzGoToNextFile(unzFile)
 
 ZipApiWrapper.unzOpenCurrentFilePassword  PROCEDURE(LONG unzFile, *CSTRING password)
 pwdPtr                                      LONG
 RetValue                                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   ! Handle password parameter carefully
   SELF.Trace('unzOpenCurrentFilePassword: Password length = ' & LEN(CLIP(password)))
   
@@ -497,6 +545,7 @@ ZipApiWrapper.unzGetCurrentFileInfo   PROCEDURE( |
 
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   Self.Trace('unzGetCurrentFileInfo: Called with buffer size=' & filenameBufferSize)
   Self.Trace('unzGetCurrentFileInfo: filename addr=' & ADDRESS(filename) & ' extraField=' & extraField & ' comment=' & comment)
 
@@ -523,6 +572,7 @@ Rest                                      ULONG,DIM(16)
 NoName                                  CSTRING(2)
 RetValue                                LONG,AUTO
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   UncompressedSize = 0
   IF fp_unzGetCurrentFileInfo64 = 0
     RetValue = SELF.unzGetCurrentFileInfo(unzFile, Info, NoName, 0, CZ_NULL, 0, CZ_NULL, 0)
@@ -535,15 +585,18 @@ RetValue                                LONG,AUTO
 
 ZipApiWrapper.unzOpenCurrentFile  PROCEDURE(LONG unzFile)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzOpenCurrentFile(unzFile)
 
 ZipApiWrapper.unzReadCurrentFile  PROCEDURE(LONG unzFile, *STRING buf, ULONG len)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzReadCurrentFile(unzFile, buf, len)
 
 ZipApiWrapper.unzCloseCurrentFile PROCEDURE(LONG unzFile)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_unzCloseCurrentFile(unzFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: unzCloseCurrentFile error:', RetValue)
@@ -555,15 +608,18 @@ RetValue                            LONG
 !--------------------------------------------------------------------
 ZipApiWrapper.deflateInit2_   PROCEDURE(*STRING strm, LONG level, LONG method, LONG windowBits, LONG memLevel, LONG strategy, *CSTRING version, LONG stream_size)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_deflateInit2_(ADDRESS(strm), level, method, windowBits, memLevel, strategy, version, stream_size)
 
 ZipApiWrapper.deflate PROCEDURE(LONG strm, LONG flush)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_deflate(strm, flush)
 
 ZipApiWrapper.deflateEnd  PROCEDURE(*STRING strm)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_deflateEnd(ADDRESS(strm))
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: deflateEnd error:', RetValue)
@@ -572,6 +628,7 @@ RetValue                    LONG
 
 ZipApiWrapper.crc32   PROCEDURE(ULONG crc, *STRING buf, ULONG len)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_crc32(crc, ADDRESS(buf), len)
 
 !--------------------------------------------------------------------

@@ -276,6 +276,10 @@ TotalFileSize               ULONG
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
   Self.Errors.SetError('CreateZipFile: Start', CZ_Z_OK)
+  IF Self.ZipApi.LoadLibs() <> LEVEL:Benign          ! before anything is asked or created
+    Self.Errors.SetError('CreateZipFile: DLL not available', CZ_ZIP_ERR_DLL)
+    RETURN 1
+  END
   Self.Options = Options
   IF Self.Options.Threads < 1
     ThreadCount = 1
