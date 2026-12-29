@@ -76,7 +76,7 @@
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
-              cz_CharUpperBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharUpperBuffA')
+              cz_CharUpperBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharUpperBuffW')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
               cz_ODS(*CSTRING lpOutputString),RAW,PASCAL,NAME('OutputDebugStringA')
               cz_WaitForThread(LONG hHandle, LONG dwMilliseconds),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
@@ -628,7 +628,7 @@ IsExact                     BYTE(TRUE)
   IF NOT SELF.WideToName(ToCodePage, ADDRESS(Wide), WideLen, Dest) THEN IsExact = FALSE.
   RETURN IsExact
 
-! Part of ConvertName: UTF-16 to ToCodePage, with the same return value
+! Part of ConvertName and UpperCase: UTF-16 to ToCodePage. TRUE if Dest is exactly the same text
 ZipApiWrapper.WideToName PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest)
 DestLen                     LONG,AUTO
 UsedDefault                 LONG                                    ! Set if a character was replaced
@@ -920,10 +920,62 @@ ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
   CODE
   RETURN cz_GetFullPathName(lpFileName, SIZE(lpBuffer), lpBuffer, CZ_NULL)
 
-! Makes a name upper case the way Windows does: unlike UPPER(), also accented letters
+!--------------------------------------------------------------------
+! UpperCase - Makes a name upper case the way Windows compares file names
+!
+! Unlike UPPER() this includes accented letters. A letter stays as it is when the
+! code page does not have its capital. CharUpperBuffA would use a similar letter:
+! on the Arabic code page it turns both e-acute and e-grave into E, which would
+! make two different files look the same.
+!
+! The length never changes. Bytes that are not a valid character stay as they are.
+!--------------------------------------------------------------------
 ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
+Wide                        STRING(4),AUTO                          ! One character in UTF-16
+Capital                     CSTRING(9)
+NameLen                     LONG,AUTO
+CharLen                     LONG,AUTO
+WideLen                     LONG,AUTO
+i                           LONG(1)
   CODE
-  IF LEN(AnyName) > 0 THEN cz_CharUpperBuff(ADDRESS(AnyName), LEN(AnyName)).
+  NameLen = LEN(AnyName)
+  LOOP WHILE i <= NameLen
+    CharLen = 1
+    CASE VAL(AnyName[i])
+    OF 97 TO 122                                                    ! a to z
+      AnyName[i] = CHR(VAL(AnyName[i]) - 32)
+    OF 128 TO 255
+      DO OtherCharacter
+    END
+    i += CharLen
+  END
+
+OtherCharacter ROUTINE
+  IF cz_IsDBCSLeadByte(VAL(AnyName[i]))
+    CharLen = 2
+  ELSIF cz_GetACP() = CZ_CP_UTF8
+    CASE VAL(AnyName[i])
+    OF 0C2h TO 0DFh
+      CharLen = 2
+    OF 0E0h TO 0EFh
+      CharLen = 3
+    OF 0F0h TO 0F4h
+      CharLen = 4
+    END
+  END
+  IF i + CharLen - 1 > NameLen
+    CharLen = 1
+  ELSIF CharLen > 1 AND VAL(AnyName[i+1]) < 40h                     ! Never a second byte
+    CharLen = 1
+  END
+  ! 8 = MB_ERR_INVALID_CHARS
+  WideLen = cz_MultiByteToWideChar(CZ_CP_ACP, 8, ADDRESS(AnyName) + i - 1, CharLen, ADDRESS(Wide), 2)
+  IF WideLen > 0
+    cz_CharUpperBuff(ADDRESS(Wide), WideLen)
+    IF SELF.WideToName(CZ_CP_ACP, ADDRESS(Wide), WideLen, Capital) AND LEN(Capital) = CharLen
+      AnyName[i : i+CharLen-1] = Capital
+    END
+  END
 
 !--------------------------------------------------------------------
 ! IsCharStart - Tells if the byte at a position is the start of a character
