@@ -135,7 +135,7 @@ ReplaceAll PROCEDURE(STRING find, STRING replacement)
 
 #### Parameters
 
-- `find` - The substring to find and replace
+- `find` - The substring to find and replace. Spaces at its end count too, so `CLIP` a padded variable. Nothing happens if it is blank
 - `replacement` - The string to replace with, including any spaces at its end, as in `ReplaceAt`
 
 #### Example

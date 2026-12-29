@@ -96,8 +96,8 @@ pos    LONG
 skip   LONG
 start  LONG(1)
   CODE
-  skip = LEN(CLIP(find))
-  IF skip = 0 THEN RETURN.
+  IF LEN(CLIP(find)) = 0 THEN RETURN.
+  skip = LEN(find)                         ! Spaces at its end are part of it
   LOOP WHILE start <= SELF.Length
     pos = SELF.ZipApi.FindText(find, SELF.Buffer[1:SELF.Length], start)
     IF ~pos THEN BREAK.
