@@ -84,7 +84,7 @@ Construct               PROCEDURE()
 Destruct                PROCEDURE()
 LoadLibs                PROCEDURE(),LONG
 
-BindFunc PROCEDURE(*LONG fp, LONG hDll, STRING funcName, LONG curResult),LONG
+BindFunc PROCEDURE(*LONG fp, LONG hDll, STRING funcName, LONG curResult),LONG,PROC
 BindCoreFunc PROCEDURE(*LONG fp, LONG phZlib1, LONG phZlibWapi, STRING funcName, LONG curResult),LONG
 ! ZIP API (minizip-style functions from zlib for creating and manipulating ZIP files)
 zipOpen                 PROCEDURE(*CSTRING ZipFileName, LONG appendmode),LONG
@@ -104,6 +104,7 @@ unzGoToFirstFile        PROCEDURE(LONG unzFile),LONG
 unzGoToNextFile         PROCEDURE(LONG unzFile),LONG
 unzOpenCurrentFilePassword PROCEDURE(LONG unzFile, *CSTRING password),LONG
 unzGetCurrentFileInfo PROCEDURE(LONG unzFile, *UnzipFileInfoType pfile_info, *CSTRING filename, ULONG filenameBufferSize, <LONG extraField>, ULONG extraFieldBufferSize, <LONG comment>, ULONG commentBufferSize),LONG
+unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize),LONG
 unzOpenCurrentFile      PROCEDURE(LONG unzFile),LONG
 unzReadCurrentFile      PROCEDURE(LONG unzFile, *STRING buf, ULONG len),LONG
 unzCloseCurrentFile     PROCEDURE(LONG unzFile),LONG,PROC

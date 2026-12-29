@@ -27,10 +27,12 @@
 !================================================================
               cz_unzOpen(CONST *CSTRING ZipFileName),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzClose(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
+              cz_unzGetGlobalInfo(LONG unzFile, LONG pglobal_info),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzGoToFirstFile(LONG unzFile),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzGoToNextFile(LONG unzFile),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzOpenCurrentFilePassword(LONG unzFile, LONG password),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_unzGetCurrentFileInfo(LONG unzFile, LONG pfile_info, LONG filename, ULONG filenameBufferSize, LONG extraField, ULONG extraFieldBufferSize, LONG comment, ULONG commentBufferSize),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_unzGetCurrentFileInfo64(LONG unzFile, LONG pfile_info, LONG filename, ULONG filenameBufferSize, LONG extraField, ULONG extraFieldBufferSize, LONG comment, ULONG commentBufferSize),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzOpenCurrentFile(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_unzReadCurrentFile(LONG unzFile, *STRING buf, ULONG len),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzCloseCurrentFile(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
@@ -98,10 +100,12 @@ fp_zipOpenNewFileInZip3   UNSIGNED,NAME('cz_zipOpenNewFileInZip3')
 
 fp_unzOpen    UNSIGNED,NAME('cz_unzOpen')
 fp_unzClose   UNSIGNED,NAME('cz_unzClose')
+fp_unzGetGlobalInfo   UNSIGNED,NAME('cz_unzGetGlobalInfo')
 fp_unzGoToFirstFile   UNSIGNED,NAME('cz_unzGoToFirstFile')
 fp_unzGoToNextFile    UNSIGNED,NAME('cz_unzGoToNextFile')
 fp_unzOpenCurrentFilePassword UNSIGNED,NAME('cz_unzOpenCurrentFilePassword')
 fp_unzGetCurrentFileInfo  UNSIGNED,NAME('cz_unzGetCurrentFileInfo')
+fp_unzGetCurrentFileInfo64  UNSIGNED,NAME('cz_unzGetCurrentFileInfo64')
 fp_unzOpenCurrentFile UNSIGNED,NAME('cz_unzOpenCurrentFile')
 fp_unzReadCurrentFile UNSIGNED,NAME('cz_unzReadCurrentFile')
 fp_unzCloseCurrentFile    UNSIGNED,NAME('cz_unzCloseCurrentFile')
@@ -195,10 +199,12 @@ Result    LONG
   ! ---------------- UNZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_unzOpen,                  hZlibWapi, 'unzOpen', Result)
   Result = Self.BindFunc(fp_unzClose,                 hZlibWapi, 'unzClose', Result)
+  Result = Self.BindFunc(fp_unzGetGlobalInfo,         hZlibWapi, 'unzGetGlobalInfo', Result)
   Result = Self.BindFunc(fp_unzGoToFirstFile,         hZlibWapi, 'unzGoToFirstFile', Result)
   Result = Self.BindFunc(fp_unzGoToNextFile,          hZlibWapi, 'unzGoToNextFile', Result)
   Result = Self.BindFunc(fp_unzOpenCurrentFilePassword,hZlibWapi,'unzOpenCurrentFilePassword', Result)
   Result = Self.BindFunc(fp_unzGetCurrentFileInfo,    hZlibWapi, 'unzGetCurrentFileInfo', Result)
+  Self.BindFunc(fp_unzGetCurrentFileInfo64,           hZlibWapi, 'unzGetCurrentFileInfo64', Result)   ! Optional: older DLLs do not have it
   Result = Self.BindFunc(fp_unzOpenCurrentFile,       hZlibWapi, 'unzOpenCurrentFile', Result)
   Result = Self.BindFunc(fp_unzReadCurrentFile,       hZlibWapi, 'unzReadCurrentFile', Result)
   Result = Self.BindFunc(fp_unzCloseCurrentFile,      hZlibWapi, 'unzCloseCurrentFile', Result)
@@ -443,8 +449,20 @@ RetValue                    LONG
   RETURN RetValue
 
 ZipApiWrapper.unzGoToFirstFile    PROCEDURE(LONG unzFile)
+GlobalInfo                          GROUP           ! unz_global_info
+number_entry                          ULONG
+size_comment                          ULONG
+                                    END
+RetValue                            LONG,AUTO
   CODE
-  RETURN cz_unzGoToFirstFile(unzFile)
+  RetValue = cz_unzGoToFirstFile(unzFile)
+  ! The DLL reports an archive without entries as damaged
+  IF RetValue = CZ_ZIP_BADZIPFILE
+    IF cz_unzGetGlobalInfo(unzFile, ADDRESS(GlobalInfo)) = CZ_Z_OK AND GlobalInfo.number_entry = 0
+      RetValue = CZ_END_OF_LIST
+    END
+  END
+  RETURN RetValue
 
 ZipApiWrapper.unzGoToNextFile PROCEDURE(LONG unzFile)
   CODE
@@ -492,6 +510,29 @@ RetValue                                LONG
   END
 
   RETURN RetValue
+
+! Gets the uncompressed size of the current entry, also above 4 GB (Zip64)
+ZipApiWrapper.unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize)
+Info                                    LIKE(UnzipFileInfoType)
+Info64                                  GROUP           ! unz_file_info64
+Fields                                    ULONG,DIM(8)  ! up to and including compressed_size
+SizeLow                                   ULONG
+SizeHigh                                  ULONG
+Rest                                      ULONG,DIM(16)
+                                        END
+NoName                                  CSTRING(2)
+RetValue                                LONG,AUTO
+  CODE
+  UncompressedSize = 0
+  IF fp_unzGetCurrentFileInfo64 = 0
+    RetValue = SELF.unzGetCurrentFileInfo(unzFile, Info, NoName, 0, CZ_NULL, 0, CZ_NULL, 0)
+    IF RetValue = 0 THEN UncompressedSize = Info.uncompressed_size.
+  ELSE
+    RetValue = cz_unzGetCurrentFileInfo64(unzFile, ADDRESS(Info64), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, 0)
+    IF RetValue = 0 THEN UncompressedSize = Info64.SizeHigh * 4294967296.0 + Info64.SizeLow.
+  END
+  RETURN RetValue
+
 ZipApiWrapper.unzOpenCurrentFile  PROCEDURE(LONG unzFile)
   CODE
   RETURN cz_unzOpenCurrentFile(unzFile)

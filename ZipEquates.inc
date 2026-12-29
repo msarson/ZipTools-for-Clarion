@@ -104,6 +104,7 @@ CZ_ZIP_ERR_ADD_FILE2           EQUATE(-208)   ! Error adding file to zip
 CZ_ZIP_ERR_INVALID_PARAMETER   EQUATE(-209)   ! Invalid parameter
 CZ_ZIP_ERR_FILE_EXISTS2        EQUATE(-210)   ! File exists and user chose not to overwrite
 CZ_ZIP_ERR_INTERNAL            EQUATE(-211)   ! Internal error in compression process
+CZ_ZIP_ERR_TOO_LARGE           EQUATE(-212)   ! Size does not fit in the return value
 
 !*************************************************************************
 ! Thread Notification Codes
