@@ -90,6 +90,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_ADD_FILE       ; ErrorString = 'Error adding file to ZIP'
   OF CZ_ZIP_ERR_INVALID_PARAMETER; ErrorString = 'Invalid parameter'
   OF CZ_ZIP_ERR_FILE_EXISTS    ; ErrorString = 'File exists and was not overwritten'
+  OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
 
   ! Legacy error codes
   OF CZ_InputFileError         ; ErrorString = 'Input file error'

@@ -15,6 +15,11 @@
     INCLUDE('ZipErrorClass.inc'),ONCE
     INCLUDE('ZipStringUtilsClass.inc'),ONCE
 
+! Files written by the current ExtractZipFile call
+UnzipWrittenQueueType QUEUE,TYPE
+FileKey                 CSTRING(FILE:MaxFilePath+1)    ! Full path in upper case
+                      END
+
 !*************************************************************************
 ! ZipReaderClass - Class for ZIP reading and extraction operations
 !*************************************************************************
@@ -40,7 +45,8 @@ GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed s
 ! Extraction helpers
 GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath),BYTE,PRIVATE
 CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE
-KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount),BYTE,PRIVATE
+MoveIntoPlace    PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags),BYTE,PRIVATE
+KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled),BYTE,PRIVATE
 
 ! Debug and error handling
 Trace            PROCEDURE(STRING Message)

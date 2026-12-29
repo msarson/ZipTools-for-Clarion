@@ -18,6 +18,8 @@
 UZ_CREATE_NEW              EQUATE(1)    ! CreateFile: fail if the file exists
 UZ_ERROR_FILE_EXISTS       EQUATE(80)
 UZ_MOVEFILE_REPLACE        EQUATE(1)    ! MoveFileEx: replace an existing file
+UZ_REPLACE_IGNORE_MERGE    EQUATE(2)    ! ReplaceFile: go on if a permission cannot be copied
+UZ_ERROR_OLD_FILE_MOVED    EQUATE(1177) ! ReplaceFile: failed, old file has the backup name
 
 !====================================================================
 
@@ -59,6 +61,9 @@ TotalWritten      ULONG
 FileComplete      BYTE(FALSE)
 MoveFlags         LONG
 RefusedCount      LONG                ! Existing files kept because of UZ_OVERWRITE_FAIL
+Cancelled         BYTE(FALSE)
+Written           QUEUE(UnzipWrittenQueueType)
+                  END
 DirectoryPath     CSTRING(FILE:MaxFilePath+1)
 Result            LONG
 OutputDir         CSTRING(FILE:MaxFilePath+1)
@@ -164,8 +169,13 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ClosingWindow = 1
                 POST(EVENT:CloseWindow)
               END
-            ELSIF SELF.KeepExistingFile(FilePath, MoveFlags, RefusedCount)
+            ELSIF SELF.KeepExistingFile(FilePath, Written, MoveFlags, RefusedCount, Cancelled)
               Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
+              IF Cancelled
+                Self.Errors.SetError('ExtractZipFile: Cancelled by the user', CZ_ZIP_ERR_FILE_EXISTS2)
+                ClosingWindow = 1
+                POST(EVENT:CloseWindow)
+              END
             ELSE
               DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
               IF DirectoryPath
@@ -248,11 +258,15 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 FileOpened = FALSE
 
                 IF TempPath
-                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags)
+                  IF FileComplete AND NOT SELF.MoveIntoPlace(TempPath, FilePath, MoveFlags)
                     Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                     FileComplete = FALSE
                   END
-                  IF NOT FileComplete AND NOT SELF.ZipApi.DeleteFile(TempPath)
+                  IF FileComplete
+                    Written.FileKey = UPPER(FilePath)
+                    GET(Written, Written.FileKey)
+                    IF ERRORCODE() THEN ADD(Written, Written.FileKey).
+                  ELSIF NOT SELF.ZipApi.DeleteFile(TempPath)
                     Self.Trace('ExtractZipFile: Could not delete temporary file [' & CLIP(TempPath) & ']')
                   END
                 END
@@ -345,13 +359,15 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
 ! Entry names come from the archive and cannot be trusted. A name that could
 ! leave the output folder, or that Windows would open as something else
 ! (device, stream, name with trailing dots or spaces), is refused as it is.
-! It is never changed into another name.
+! It is never changed into another name, except that leading slashes are
+! dropped: "/a.txt" means a.txt in the output folder.
 !
 ! Parameters:
 !   OutputDir - Full path of the output folder, with a trailing backslash
 !   EntryName - Entry name from the archive
 !   NameSize  - Length of the entry name according to the archive
-!   FilePath  - Receives the full path to write to
+!   FilePath  - Receives the full path to write to, blank if the name is only
+!               slashes and there is nothing to write
 !
 ! Returns:
 !   TRUE if the entry is safe to extract, FALSE if it must be refused
@@ -360,7 +376,8 @@ ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, 
 RawPath           CSTRING(FILE:MaxFilePath+1)
 PartName          STRING(FILE:MaxFilePath)
 NameLen           LONG,AUTO
-PartStart         LONG(1)
+NameStart         LONG(1)
+PartStart         LONG,AUTO
 DotPos            LONG,AUTO
 Result            LONG,AUTO
 i                 LONG,AUTO
@@ -369,12 +386,17 @@ i                 LONG,AUTO
   NameLen = LEN(EntryName)
   ! A different length means the name contains a null character
   IF NameLen = 0 OR NameLen <> NameSize THEN RETURN FALSE.
+  ! Drop leading slashes; everything below checks what is left
+  LOOP WHILE NameStart <= NameLen AND (EntryName[NameStart] = '\' OR EntryName[NameStart] = '/')
+    NameStart += 1
+  END
+  IF NameStart > NameLen THEN RETURN TRUE.          ! Nothing to write
   ! Windows cannot open longer paths, and a truncated one is another file
-  IF LEN(OutputDir) + NameLen >= FILE:MaxFilePath THEN RETURN FALSE.
+  IF LEN(OutputDir) + NameLen - NameStart + 1 >= FILE:MaxFilePath THEN RETURN FALSE.
 
-  LOOP i = 1 TO NameLen + 1
+  PartStart = NameStart
+  LOOP i = NameStart TO NameLen + 1
     IF i > NameLen OR EntryName[i] = '\' OR EntryName[i] = '/'
-      IF i = 1 THEN RETURN FALSE.                  ! Rooted or network path
       IF i > PartStart
         ! Also covers '..'. A folder part that is exactly '.' is harmless; test
         ! its length, because comparing with '.' would also accept '. '
@@ -404,7 +426,7 @@ i                 LONG,AUTO
 
   ! Second check: let Windows resolve the path and make sure it is still
   ! inside the output folder ('./' is the output folder itself)
-  RawPath = OutputDir & EntryName
+  RawPath = OutputDir & EntryName[NameStart : NameLen]
   Result = SELF.ZipApi.GetFullPathName(RawPath, FilePath)
   IF Result < LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
      UPPER(SUB(FilePath, 1, LEN(OutputDir))) <> UPPER(OutputDir)
@@ -418,26 +440,48 @@ i                 LONG,AUTO
 !
 ! Parameters:
 !   FilePath     - Full path of the target file
+!   Written      - Files written by this call. A zip can hold the same name
+!                  twice; the later entry replaces the earlier one
 !   MoveFlags    - Receives the MoveFileEx flags to use; replacing is only
 !                  allowed when the option or the user said so
 !   RefusedCount - Increased when the option forbids replacing the file
+!   Cancelled    - Set to TRUE when the user stops the extraction
 !
 ! Returns:
 !   TRUE if the target exists and must be left alone, FALSE to extract
 !--------------------------------------------------------------------
-ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount)
+ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled)
+Answer            LONG,AUTO
   CODE
   MoveFlags = 0
   IF SELF.ZipApi.GetFileAttributes(FilePath) = -1 THEN RETURN FALSE.   ! No such file
+
+  Written.FileKey = UPPER(FilePath)
+  GET(Written, Written.FileKey)
+  IF NOT ERRORCODE()
+    MoveFlags = UZ_MOVEFILE_REPLACE
+    RETURN FALSE
+  END
 
   CASE SELF.UnzipOptions.Overwrite
   OF UZ_OVERWRITE_SILENT
     MoveFlags = UZ_MOVEFILE_REPLACE
   OF UZ_OVERWRITE_ASK
-    IF MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No) <> BUTTON:Yes
+    SETCURSOR()
+    Answer = MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, '&Yes|Yes to &all|&No|&Cancel', 3)
+    SETCURSOR(CURSOR:Wait)
+    CASE Answer
+    OF 1                                            ! Yes
+      MoveFlags = UZ_MOVEFILE_REPLACE
+    OF 2                                            ! Yes to all: stop asking in this call
+      SELF.UnzipOptions.Overwrite = UZ_OVERWRITE_SILENT
+      MoveFlags = UZ_MOVEFILE_REPLACE
+    OF 3                                            ! No
+      RETURN TRUE
+    ELSE                                            ! Cancel
+      Cancelled = TRUE
       RETURN TRUE
     END
-    MoveFlags = UZ_MOVEFILE_REPLACE
   ELSE
     RefusedCount += 1
     RETURN TRUE
@@ -445,7 +489,51 @@ ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *L
   RETURN FALSE
 
 !--------------------------------------------------------------------
-! CreateTempFile - Creates a new temporary file next to the target file
+! MoveIntoPlace - Gives a complete temporary file its final name
+!
+! An existing file is replaced with ReplaceFile, so the new one keeps its
+! permissions and attributes. The backup file is needed for safety: without
+! one, a failed ReplaceFile can lose the old file. MoveFileEx is used when
+! there is nothing to replace or the drive does not support ReplaceFile.
+!
+! Parameters:
+!   TempPath  - Full path of the temporary file
+!   FilePath  - Full path of the target file, in the same folder
+!   MoveFlags - UZ_MOVEFILE_REPLACE if an existing file may be replaced
+!
+! Returns:
+!   TRUE on success; FALSE if it failed, and then the old file is still there
+!--------------------------------------------------------------------
+ZipReaderClass.MoveIntoPlace PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags)
+BackupPath        CSTRING(FILE:MaxFilePath+1)
+Handle            LONG,AUTO
+ErrorCode         LONG,AUTO
+  CODE
+  IF MoveFlags = UZ_MOVEFILE_REPLACE AND SELF.ZipApi.GetFileAttributes(FilePath) <> -1
+    Handle = SELF.CreateTempFile(FilePath, BackupPath)      ! Reserves an unused name
+    IF Handle <> CZ_INVALID_HANDLE_VALUE
+      SELF.ZipApi.CloseFile(Handle)
+      ErrorCode = 0
+      IF NOT SELF.ZipApi.ReplaceFile(FilePath, TempPath, BackupPath, UZ_REPLACE_IGNORE_MERGE)
+        ErrorCode = SELF.ZipApi.GetLastError()
+      END
+      IF ErrorCode = UZ_ERROR_OLD_FILE_MOVED
+        IF NOT SELF.ZipApi.MoveFileEx(BackupPath, FilePath, 0)
+          SELF.Trace('MoveIntoPlace: The old file is now [' & BackupPath & ']')
+        END
+        RETURN FALSE
+      END
+      IF NOT SELF.ZipApi.DeleteFile(BackupPath)
+        SELF.Trace('MoveIntoPlace: Could not delete [' & BackupPath & ']')
+      END
+      IF ErrorCode = 0 THEN RETURN TRUE.
+    END
+  END
+  IF SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags) THEN RETURN TRUE.
+  RETURN FALSE
+
+!--------------------------------------------------------------------
+! CreateTempFile -Creates a new temporary file next to the target file
 !
 ! Being in the same folder, it can be moved over the target in one step.
 !
