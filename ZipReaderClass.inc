@@ -45,6 +45,7 @@ GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed s
 ! Extraction helpers
 GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath),BYTE,PRIVATE
 CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE
+MoveIntoPlace    PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags),BYTE,PRIVATE
 KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled),BYTE,PRIVATE
 
 ! Debug and error handling

@@ -124,6 +124,7 @@ CreateDirectory         PROCEDURE(*CSTRING lpPathName),BOOL
 DeleteFile              PROCEDURE(*CSTRING lpFileName),BOOL
 SetFileDosTime          PROCEDURE(LONG hFile, ULONG DosDateTime),BOOL
 GetFileAttributes       PROCEDURE(*CSTRING lpFileName),LONG
+ReplaceFile             PROCEDURE(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags),BOOL
 MoveFileEx              PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL
 GetFullPathName         PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer),ULONG
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC

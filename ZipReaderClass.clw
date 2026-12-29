@@ -18,6 +18,8 @@
 UZ_CREATE_NEW              EQUATE(1)    ! CreateFile: fail if the file exists
 UZ_ERROR_FILE_EXISTS       EQUATE(80)
 UZ_MOVEFILE_REPLACE        EQUATE(1)    ! MoveFileEx: replace an existing file
+UZ_REPLACE_IGNORE_MERGE    EQUATE(2)    ! ReplaceFile: go on if a permission cannot be copied
+UZ_ERROR_OLD_FILE_MOVED    EQUATE(1177) ! ReplaceFile: failed, old file has the backup name
 
 !====================================================================
 
@@ -256,7 +258,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 FileOpened = FALSE
 
                 IF TempPath
-                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags)
+                  IF FileComplete AND NOT SELF.MoveIntoPlace(TempPath, FilePath, MoveFlags)
                     Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                     FileComplete = FALSE
                   END
@@ -487,7 +489,51 @@ Answer            LONG,AUTO
   RETURN FALSE
 
 !--------------------------------------------------------------------
-! CreateTempFile - Creates a new temporary file next to the target file
+! MoveIntoPlace - Gives a complete temporary file its final name
+!
+! An existing file is replaced with ReplaceFile, so the new one keeps its
+! permissions and attributes. The backup file is needed for safety: without
+! one, a failed ReplaceFile can lose the old file. MoveFileEx is used when
+! there is nothing to replace or the drive does not support ReplaceFile.
+!
+! Parameters:
+!   TempPath  - Full path of the temporary file
+!   FilePath  - Full path of the target file, in the same folder
+!   MoveFlags - UZ_MOVEFILE_REPLACE if an existing file may be replaced
+!
+! Returns:
+!   TRUE on success; FALSE if it failed, and then the old file is still there
+!--------------------------------------------------------------------
+ZipReaderClass.MoveIntoPlace PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags)
+BackupPath        CSTRING(FILE:MaxFilePath+1)
+Handle            LONG,AUTO
+ErrorCode         LONG,AUTO
+  CODE
+  IF MoveFlags = UZ_MOVEFILE_REPLACE AND SELF.ZipApi.GetFileAttributes(FilePath) <> -1
+    Handle = SELF.CreateTempFile(FilePath, BackupPath)      ! Reserves an unused name
+    IF Handle <> CZ_INVALID_HANDLE_VALUE
+      SELF.ZipApi.CloseFile(Handle)
+      ErrorCode = 0
+      IF NOT SELF.ZipApi.ReplaceFile(FilePath, TempPath, BackupPath, UZ_REPLACE_IGNORE_MERGE)
+        ErrorCode = SELF.ZipApi.GetLastError()
+      END
+      IF ErrorCode = UZ_ERROR_OLD_FILE_MOVED
+        IF NOT SELF.ZipApi.MoveFileEx(BackupPath, FilePath, 0)
+          SELF.Trace('MoveIntoPlace: The old file is now [' & BackupPath & ']')
+        END
+        RETURN FALSE
+      END
+      IF NOT SELF.ZipApi.DeleteFile(BackupPath)
+        SELF.Trace('MoveIntoPlace: Could not delete [' & BackupPath & ']')
+      END
+      IF ErrorCode = 0 THEN RETURN TRUE.
+    END
+  END
+  IF SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags) THEN RETURN TRUE.
+  RETURN FALSE
+
+!--------------------------------------------------------------------
+! CreateTempFile -Creates a new temporary file next to the target file
 !
 ! Being in the same folder, it can be moved over the target in one step.
 !
