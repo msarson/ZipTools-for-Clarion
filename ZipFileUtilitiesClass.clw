@@ -341,23 +341,10 @@ Success                                           BOOL(TRUE)
     RETURN TRUE
   END
   
-  ! Call PathOnly to ensure we're only working with a directory path
-  ! This handles cases where someone might pass a full path with filename
+  ! The argument is always a folder. Folder names may contain dots, so never
+  ! guess that the last part is a file name; callers strip file names first.
   CleanPath = DirectoryPath
 
-  ! Find last backslash
-  IF SELF.StringUtils.GetFileExtension(DirectoryPath) <> ''
-    CleanPath = SELF.PathOnly(DirectoryPath)
-  ELSE
-    CleanPath = DirectoryPath
-  END
-  
-  ! If PathOnly returned empty but original path wasn't empty,
-  ! it might be just a filename or a relative path without backslashes
-  IF ~CleanPath AND DirectoryPath
-    CleanPath = DirectoryPath
-  END
-  
   ! Convert STRING parameter to CSTRING
   DirectoryPathCString = CleanPath
   

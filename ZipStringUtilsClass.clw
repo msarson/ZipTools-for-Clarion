@@ -106,7 +106,8 @@ pos   LONG
 ext   STRING(32)
   CODE
   pos = INSTRING('.', fileName, -1, LEN(CLIP(fileName)))
-  IF pos > 1
+  ! A dot before the last path separator belongs to a folder name
+  IF pos > 1 AND ~INSTRING('\', fileName, 1, pos) AND ~INSTRING('/', fileName, 1, pos)
     ext = SUB(fileName, pos+1, LEN(CLIP(fileName)) - pos)
     RETURN UPPER(ext)
   ELSE
