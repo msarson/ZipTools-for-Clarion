@@ -571,13 +571,13 @@ RetValue                        LONG,AUTO
   PasswordPtr = CHOOSE(LEN(CLIP(password)) = 0, CZ_NULL, ADDRESS(password))
   IF fp_zipOpenNewFileInZip4_64 <> 0
     RetValue = cz_zipOpenNewFileInZip4_64(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, raw, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
   ELSIF fp_zipOpenNewFileInZip4 <> 0
     RetValue = cz_zipOpenNewFileInZip4(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, raw, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
   ELSE
     RetValue = cz_zipOpenNewFileInZip3(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, raw, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
   END
   RETURN RetValue
 

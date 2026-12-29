@@ -20,7 +20,7 @@
 !--------------------------------------------------------------------
 ZipWriterClass.Construct PROCEDURE()
   CODE
-  ! ZipCompBuf is allocated by the methods that use it: CompressPiece and CompressFileToBuffer
+  ! ZipCompBuf is only used by CompressFileToBuffer, which allocates it
   SELF.CompressionLevel = CZ_Z_DEFAULT_LEVEL
 
   Self.ZipApi &= NEW ZipApiWrapper
@@ -30,6 +30,7 @@ ZipWriterClass.Construct PROCEDURE()
 ZipWriterClass.Destruct  PROCEDURE()
   CODE
   DISPOSE(Self.ZipCompBuf)
+  DISPOSE(Self.PieceCompBuf)
   Dispose(Self.ZipApi)
   Dispose(Self.Errors)
   Dispose(Self.StringUtils)
@@ -38,9 +39,10 @@ ZipWriterClass.Destruct  PROCEDURE()
 ! AddFileToZip - Adds one open file, of any size, or a folder to the ZIP
 !
 ! Reads the file one buffer at a time. A file that fits in the buffer, and is not
-! over CZ_ZIP_PIECE_SIZE, is read and compressed before the ZIP is locked, so that
-! several threads can do this at the same time. Larger files are compressed by the
-! DLL as they are written, while other threads wait. The entry is the same either way.
+! over CZ_ZIP_PIECE_SIZE, is read and compressed before the ZIP is locked, unless it
+! is stored, so that several threads can do this at the same time. Larger files are
+! compressed by the DLL as they are written, while other threads wait. The entry is
+! the same either way.
 !
 ! Parameters:
 !   ZipHandle      - Handle to the ZIP file
@@ -54,8 +56,11 @@ ZipWriterClass.Destruct  PROCEDURE()
 !   UseStoreMethod - TRUE to store without compression
 !
 ! Returns:
-!   0 on success. After CZ_ZIP_ERR_INCOMPLETE the ZIP has an entry with only part
-!   of the file: minizip cannot remove it. After any other error it has no data
+!   0 on success. After CZ_ZIP_ERR_INCOMPLETE the ZIP has an entry that is not
+!   complete: minizip cannot remove it. If writing failed the entry is normally
+!   damaged, and extraction stops there with an error. If reading failed it has only
+!   the first part of the file, and extraction gives no error. After any other error
+!   the ZIP has no data of the file
 !--------------------------------------------------------------------
 ZipWriterClass.AddFileToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
 BufAddress    LONG,AUTO
@@ -64,7 +69,7 @@ Crc           ULONG
 BytesRead     ULONG
 Done          REAL
 Zip64         BYTE
-CompSize      ULONG                                  ! Size of the data in ZipCompBuf; 0 = compress while writing
+CompSize      ULONG                                  ! Size of the data in PieceCompBuf; 0 = compress while writing
 IsText        BYTE
 EntryInfo     LIKE(zip_fileinfo_s),AUTO
 Result        LONG,AUTO
@@ -119,7 +124,7 @@ CloseResult   LONG,AUTO
   ELSE
     Done = 0
     IF CompSize > 0
-      Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(SELF.ZipCompBuf), CompSize)
+      Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(SELF.PieceCompBuf), CompSize)
     ELSE
       LOOP WHILE Done < FileSize
         Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, BufAddress, BytesRead)
@@ -131,10 +136,15 @@ CloseResult   LONG,AUTO
       END
     END
     IF Result <> 0
-      SELF.Trace('AddFileToZip: failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+      IF CompSize > 0
+        SELF.Trace('AddFileToZip: failed to write ' & CompSize & ' compressed bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+      ELSE
+        SELF.Trace('AddFileToZip: failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+      END
       Result = CZ_ZIP_ERR_INCOMPLETE
     END
     IF CompSize > 0
+      ! The whole file was read at once, so BytesRead is still FileSize
       CloseResult = SELF.ZipApi.zipCloseFileInZipRaw(ZipHandle, BytesRead, Crc)
     ELSE
       CloseResult = SELF.ZipApi.zipCloseFileInZip(ZipHandle)
@@ -147,10 +157,11 @@ CloseResult   LONG,AUTO
   RETURN Result
 
 !--------------------------------------------------------------------
-! CompressPiece - Compresses the data of a whole file into ZipCompBuf
+! CompressPiece - Compresses the data of a whole file into PieceCompBuf
 !
 ! Does not use the ZIP, so it needs no lock. Uses the same settings as the DLL
-! does for an entry, so that the result is the same too.
+! does for an entry, so that the result is the same too. ZipCompBuf is not used: it
+! can hold data that the caller got from CompressFileToBuffer and has yet to write.
 !
 ! Parameters:
 !   ReadBuf - The data
@@ -163,31 +174,36 @@ CloseResult   LONG,AUTO
 !--------------------------------------------------------------------
 ZipWriterClass.CompressPiece PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText)
 zs            LIKE(z_stream_s_type)
-ZlibVersion   CSTRING('1.2.11')                      ! zlib only compares the first character
-Needed        ULONG,AUTO
+ZlibVersion   CSTRING(CZ_ZLIB_VERSION)
 CompSize      ULONG
+Result        LONG,AUTO
   CODE
   IsText = FALSE
-  ! Data that cannot be compressed grows by about 0.03%
-  Needed = Size + Size / 1000 + 100
-  IF SELF.ZipCompBuf &= NULL OR SELF.ZipCompCap < Needed
-    DISPOSE(SELF.ZipCompBuf)
-    SELF.ZipCompCap = 0
-    SELF.ZipCompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE + CZ_ZIP_PIECE_SIZE / 1000 + 100)     ! one buffer for all files
-    IF SELF.ZipCompBuf &= NULL THEN RETURN 0.
-    SELF.ZipCompCap = SIZE(SELF.ZipCompBuf)
+  IF SELF.PieceCompBuf &= NULL
+    ! One buffer for all files. Data that cannot be compressed grows by about 0.03%
+    SELF.PieceCompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE + CZ_ZIP_PIECE_SIZE / 1000 + 100)
+    IF SELF.PieceCompBuf &= NULL
+      SELF.Trace('CompressPiece: no memory for the buffer, so the file is compressed while the ZIP is locked')
+      RETURN 0
+    END
   END
 
-  IF SELF.ZipApi.deflateInit2_(zs, SELF.CompressionLevel, CZ_Z_DEFLATED, -15, 8, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs)) <> CZ_Z_OK
+  CLEAR(zs)
+  Result = SELF.ZipApi.deflateInit2_(zs, SELF.CompressionLevel, CZ_Z_DEFLATED, -CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs))
+  IF Result <> CZ_Z_OK
+    SELF.Trace('CompressPiece: deflateInit2_ failed, Result=' & Result & ', so the file is compressed while the ZIP is locked')
     RETURN 0
   END
   zs.next_in   = ADDRESS(ReadBuf)
   zs.avail_in  = Size
-  zs.next_out  = ADDRESS(SELF.ZipCompBuf)
-  zs.avail_out = SELF.ZipCompCap
-  IF SELF.ZipApi.deflate(ADDRESS(zs), CZ_Z_FINISH) = CZ_Z_STREAM_END    ! anything else: failed, or it does not fit
+  zs.next_out  = ADDRESS(SELF.PieceCompBuf)
+  zs.avail_out = SIZE(SELF.PieceCompBuf)
+  Result = SELF.ZipApi.deflate(ADDRESS(zs), CZ_Z_FINISH)
+  IF Result = CZ_Z_STREAM_END
     CompSize = zs.total_out
     IF zs.data_type = CZ_Z_ASCII THEN IsText = TRUE.
+  ELSE
+    SELF.Trace('CompressPiece: deflate failed or ' & Size & ' bytes did not fit, Result=' & Result & ', so the file is compressed while the ZIP is locked')
   END
   SELF.ZipApi.deflateEnd(zs)
   RETURN CompSize
@@ -352,7 +368,7 @@ Result                              LONG,AUTO
 ReadBuf                             STRING(1048576),AUTO     ! 1MB read buffer
 BytesRead                           ULONG,AUTO
 FlushMode                           LONG,AUTO
-ZlibVersion                         CSTRING('1.2.11')
+ZlibVersion                         CSTRING(CZ_ZLIB_VERSION)
 NewBuf                              &STRING   ! temporary pointer for resized buffer
 NewCap                              ULONG     ! new capacity
 
@@ -383,7 +399,7 @@ NewCap                              ULONG     ! new capacity
   ! Init zlib deflate (raw mode)
   ! Use default compression level (adaptive compression is handled in ProcessFilesThread)
   CLEAR(zs)
-  Result = SELF.ZipApi.deflateInit2_(zs, CZ_Z_DEFAULT_LEVEL, CZ_Z_DEFLATED, -15, 8, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs))
+  Result = SELF.ZipApi.deflateInit2_(zs, CZ_Z_DEFAULT_LEVEL, CZ_Z_DEFLATED, -CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs))
   IF Result <> CZ_Z_OK
     Self.Errors.SetError('CompressFileToBuffer: deflateInit2_ failed', Result)
     SELF.ZipApi.CloseFile(FileHandle)

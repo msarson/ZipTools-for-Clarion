@@ -21,8 +21,9 @@ ZipWriterClass   CLASS,TYPE,THREAD,MODULE('ZipWriterClass.clw'),LINK('ZipWriterC
 ZipApi           &ZipAPIWrapper  ! Reference to the ZIP API wrapper
 Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
-ZipCompBuf       &STRING         ! Buffer for compressed data, allocated when it is first needed
+ZipCompBuf       &STRING         ! Result of CompressFileToBuffer, which allocates it and makes it larger when needed
 ZipCompCap       ULONG           ! Capacity of ZipCompBuf
+PieceCompBuf     &STRING,PRIVATE ! Compressed data of AddFileToZip, allocated when it is first needed
 Options          LIKE(ZipOptionsType)
 CompressionLevel LONG            ! Deflate level (1-9) for the next entry; not used when the entry is stored
 

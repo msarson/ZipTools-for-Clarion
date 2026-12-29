@@ -34,7 +34,7 @@ Destruct()
 
 Adds one file or folder to an open ZIP. This is the method `CreateZipFile` uses.
 
-A file of up to 4 MB that fits in `ReadBuf` is read and compressed before the ZIP is locked, so several threads can do this at the same time. A larger file is read in pieces and compressed while the ZIP is locked.
+A file of up to 4 MB that fits in `ReadBuf` is read and compressed before the ZIP is locked, unless it is stored, so several threads can do this at the same time. A larger file is read in pieces and compressed while the ZIP is locked.
 
 ```clarion
 AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
@@ -52,7 +52,10 @@ AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG 
 
 `CompressionLevel` sets the deflate level and `Options.Password` the password.
 
-**Returns:** 0 on success, error code on failure. After -1010 the ZIP has an entry with only part of the file.
+**Returns:** 0 on success, error code on failure. After -1010 the ZIP has an entry that is not complete:
+
+- If writing failed, the entry is normally damaged. Extraction stops there with an error
+- If reading failed, the entry has only the first part of the file. Extraction gives no error
 
 ### `CompressFileToBuffer`
 
@@ -152,11 +155,11 @@ ZIP passwords (ZipCrypto) are weak protection, and AES is not supported.
 
 ### `ZipCompBuf` and `ZipCompCap`
 
-Internal buffer for compression operations:
+The result of `CompressFileToBuffer`. `AddFileToZip` does not change it:
 
 ```clarion
-ZipCompBuf &STRING  ! Buffer for compressed data, allocated when it is first needed
-ZipCompCap  ULONG   ! Capacity of compressed buffer
+ZipCompBuf &STRING  ! Compressed data, allocated and made larger when needed
+ZipCompCap  ULONG   ! Capacity of ZipCompBuf
 ```
 
 ## Implementation Details
