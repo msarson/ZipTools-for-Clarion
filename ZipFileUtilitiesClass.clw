@@ -351,11 +351,16 @@ Success                                           BOOL(TRUE)
   ! Normalize path and ensure it ends with a backslash
   TempPath = SELF.StringUtils.EnsureTrailingSlash(SELF.StringUtils.NormalizePath(DirectoryPathCString))
    
-  ! Start with the drive root (e.g., "C:\")
-  CurrentPath = SUB(TempPath, 1, 3)
-   
   ! Create each directory level, ensuring each parent exists before creating children
-  i = 4  ! Start after drive letter and colon (e.g., "C:\")
+  IF SUB(TempPath, 1, 2) = '\\'
+    ! Network path: "\\server\share\" cannot be created, so start after it
+    i = INSTRING('\', TempPath, 1, 3)
+    IF i THEN i = INSTRING('\', TempPath, 1, i + 1).
+    IF i = 0 THEN RETURN FALSE.  ! No share name
+    i += 1
+  ELSE
+    i = 4  ! Start after drive letter and colon (e.g., "C:\")
+  END
   LOOP WHILE i <= LEN(CLIP(TempPath))
     ! Find the next backslash
     NextSlash = INSTRING('\', TempPath, 1, i)
