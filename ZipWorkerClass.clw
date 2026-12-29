@@ -266,7 +266,7 @@ TargetSize ULONG             ! Target size for this thread
 !   Crc - CRC32 checksum of the uncompressed data
 !   ZipMutex - Mutex for thread synchronization
 !   UseStoreMethod - TRUE to use STORE method, FALSE to use DEFLATE
-!   ZipPath - Original file path (for logging)
+!   ZipPath - Not used
 !
 ! Returns:
 !   0 on success, error code on failure

@@ -654,8 +654,9 @@ HasPassword   BYTE
   SELF.StringUtils.ReplaceAll('\', '/')
   ZipEntryName = SELF.StringUtils.GetValue()
 
-  ! Decide method: 0 = STORE, 8 = DEFLATED
-  IF UseStoreMethod
+  ! Decide method: 0 = STORE, 8 = DEFLATED. Even an empty file has some deflate data, so
+  ! without any data, for example for a folder, the entry must be a stored one
+  IF UseStoreMethod OR (CompSize = 0 AND UncSize = 0)
     MethodToUse = 0
   ELSE
     MethodToUse = CZ_Z_DEFLATED

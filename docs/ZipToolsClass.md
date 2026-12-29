@@ -213,7 +213,7 @@ They normally stop within a tenth of a second, also halfway a large file. A read
 
 `GetErrorCode()` is `CZ_ZIP_ERR_CANCELLED` (-215). The methods that extract or test return that code too, and `CreateZipFile` returns the number of errors, which is then at least 1. A cancel that comes when all the work is already done has no effect: the result is complete and there is no error.
 
-If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed.
+If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed. After extracting it can be -1007, if an existing file is left under another name (see [ExtractZipFile](#extractzipfile)).
 
 #### When it cannot be cancelled
 

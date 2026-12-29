@@ -128,7 +128,7 @@ ReadFileToBuffer(STRING FileName, *STRING BufRef, ULONG MaxSize, *ULONG OutSize,
 
 ### `WritePrecompressedToZip`
 
-Writes data that is already compressed to the ZIP file, for example the result of `CompressFileToBuffer`. The data is stored unchanged, with the size and CRC you give, and encrypted if `Options.Password` is set.
+Writes data that is already compressed to the ZIP file, for example the result of `CompressFileToBuffer`. The data is stored unchanged, with the size and CRC you give, and encrypted if `Options.Password` is set. An empty file is never encrypted.
 
 ```clarion
 WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>)
