@@ -49,7 +49,7 @@ version                 ULONG                          ! Version
 version_needed          ULONG                          ! Version needed to extract
 flag                    ULONG                          ! General purpose bit flag
 compression_method      ULONG                          ! Compression method
-crc                     STRING(8)                      ! CRC-32 checksum
+crc                     STRING(8)                      ! CRC-32 checksum, 8 hex digits
 compressed_size         ULONG                          ! Compressed size
 uncompressed_size       ULONG                          ! Uncompressed size
 ZipFileDate             LONG                           ! File date

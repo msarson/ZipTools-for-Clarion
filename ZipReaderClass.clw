@@ -113,7 +113,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
       csZipName = CLIP(Self.UnzipOptions.ZipName)
       unzFH = SELF.ZipApi.unzOpen(csZipName)
       IF unzFH <= 0
-        Self.Errors.SetError('ExtractZipFile: Failed to open ZIP [' & csZipName & ']',CZ_ZIP_ERR_FILE_OPEN)
+        Self.Errors.SetError('ExtractZipFile: Failed to open ZIP [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
         ClosingWindow = 1
         POST(EVENT:CloseWindow)
       ELSE
@@ -562,24 +562,54 @@ i                 LONG,AUTO
   TempPath = ''
   RETURN CZ_INVALID_HANDLE_VALUE
 
+!--------------------------------------------------------------------
+! GetZipTotalSize - Get the total uncompressed size of a ZIP file
+!
+! Parameters:
+!   ZipFileName - Name of the ZIP file to read
+!
+! Returns:
+!   The size in bytes, or -1 on error. A LONG cannot hold more than 2 GB - 1:
+!   above that the error is CZ_ZIP_ERR_TOO_LARGE; use GetZipTotalBytes instead
+!--------------------------------------------------------------------
 ZipReaderClass.GetZipTotalSize PROCEDURE(*STRING ZipFileName)
+TotalSize                   REAL,AUTO
+  CODE
+  TotalSize = SELF.GetZipTotalBytes(ZipFileName)
+  IF TotalSize > 7FFFFFFFh
+    Self.Errors.SetError('GetZipTotalSize: The size does not fit in a LONG', CZ_ZIP_ERR_TOO_LARGE)
+    RETURN -1
+  END
+  RETURN TotalSize
+
+!--------------------------------------------------------------------
+! GetZipTotalBytes - Same as GetZipTotalSize, but for any size
+!
+! Parameters:
+!   ZipFileName - Name of the ZIP file to read
+!
+! Returns:
+!   The size in bytes, or -1 on error
+!--------------------------------------------------------------------
+ZipReaderClass.GetZipTotalBytes PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
 FileName                    CSTRING(FILE:MaxFilePath+1)
 Result                      LONG,AUTO
 csZipName                   CSTRING(FILE:MaxFilePath+1)
-TotalSize                   LONG
+TotalSize                   REAL
+EntrySize                   REAL
 FileInfo                    LIKE(UnzipFileInfoType)
 LastError                   LONG
 CurrentDir                  CSTRING(FILE:MaxFilePath+1)  ! Current directory
 AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP file
 FileHandle                  LONG
   CODE
-  Self.Trace('GetZipTotalSize: Start') 
+  Self.Trace('GetZipTotalBytes: Start') 
  
 
  ! Initialize
   csZipName = CLIP(ZipFileName)
-   Self.Trace('GetZipTotalSize: ZIP file = [' & csZipName & ']') 
+   Self.Trace('GetZipTotalBytes: ZIP file = [' & csZipName & ']') 
   Self.Errors.SetError('',CZ_ZIP_OK)  ! Reset error code
   TotalSize = 0
  
@@ -591,25 +621,25 @@ FileHandle                  LONG
     IF CurrentDir
       CurrentDir = SELF.StringUtils.EnsureTrailingSlash(CurrentDir)
       AbsolutePath = CLIP(CurrentDir) & SUB(csZipName, 3, LEN(CLIP(csZipName)) - 2)
-       Self.Trace('GetZipTotalSize: Converting relative path [' & csZipName & '] to absolute path [' & AbsolutePath & ']')
+       Self.Trace('GetZipTotalBytes: Converting relative path [' & csZipName & '] to absolute path [' & AbsolutePath & ']')
       csZipName = AbsolutePath
     END
   END
  
  ! Try to open the ZIP file
-   Self.Trace('GetZipTotalSize: Attempting to open ZIP file: [' & csZipName & ']') 
+   Self.Trace('GetZipTotalBytes: Attempting to open ZIP file: [' & csZipName & ']') 
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipTotalSize: Failed to open ZIP file: [' & csZipName & ']',CZ_ZIP_ERR_FILE_OPEN)
+    Self.Errors.SetError('GetZipTotalBytes: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
     IF FileHandle = CZ_INVALID_HANDLE_VALUE
-       Self.Errors.SetError('GetZipTotalSize: ZIP file does not exist or cannot be accessed: [' & csZipName & ']', FileHandle) 
+       Self.Trace('GetZipTotalBytes: ZIP file does not exist or cannot be accessed: [' & csZipName & ']') 
     ELSE
       SELF.ZipApi.CloseFile(FileHandle)
-       Self.Trace('GetZipTotalSize: ZIP file exists but could not be opened by unzOpen') 
+       Self.Trace('GetZipTotalBytes: ZIP file exists but could not be opened by unzOpen') 
     END
    
     RETURN -1
@@ -617,35 +647,41 @@ FileHandle                  LONG
  
  ! Go to the first file in the ZIP
   Result = SELF.ZipApi.unzGoToFirstFile(unzFH)
-   Self.Trace('GetZipTotalSize: Result after GoToFirstFile = ' & Result) 
+   Self.Trace('GetZipTotalBytes: Result after GoToFirstFile = ' & Result) 
  
  ! Loop through all files in the ZIP
   LOOP WHILE Result = CZ_Z_OK
    ! Get the current file info
     IF SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL) <> CZ_Z_OK
-      Self.Errors.SetError('GetZipTotalSize: Error getting file info',CZ_ZIP_ERR_EXTRACT)
+      Self.Errors.SetError('GetZipTotalBytes: Error getting file info',CZ_ZIP_ERR_EXTRACT)
       BREAK
     END
    
    ! Skip empty file names or single slashes
     IF LEN(CLIP(FileName)) = 0 OR CLIP(FileName) = '\' OR CLIP(FileName) = '/'
-       Self.Trace('GetZipTotalSize: Skipping empty or root entry: [' & FileName & ']') 
+       Self.Trace('GetZipTotalBytes: Skipping empty or root entry: [' & FileName & ']') 
       Result = SELF.ZipApi.unzGoToNextFile(unzFH)
       CYCLE
     END
    
    ! Add the uncompressed size to the total
-    TotalSize += FileInfo.uncompressed_size
-     Self.Trace('GetZipTotalSize: Added ' & FileInfo.uncompressed_size & ' bytes for [' & FileName & ']') 
+    Result = SELF.ZipApi.unzGetCurrentFileSize(unzFH, EntrySize)
+    IF Result <> CZ_Z_OK THEN BREAK.                 ! Reported below
+    TotalSize += EntrySize
+     Self.Trace('GetZipTotalBytes: Added ' & EntrySize & ' bytes for [' & FileName & ']') 
    
    ! Go to the next file in the ZIP
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
+  END
+ ! Anything but the end of the list means that the archive is damaged
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+    Self.Errors.SetError('GetZipTotalBytes: Error reading the list of files', Result)
   END
  
  ! Close the ZIP file
   SELF.ZipApi.unzClose(unzFH)
  
-   Self.Trace('GetZipTotalSize: End - Total size = ' & TotalSize & ' bytes') 
+   Self.Trace('GetZipTotalBytes: End - Total size = ' & TotalSize & ' bytes') 
   RETURN CHOOSE(Self.Errors.GetErrorCode() = CZ_ZIP_OK, TotalSize, -1)
 
 !--------------------------------------------------------------------
@@ -695,12 +731,12 @@ FileInfo  LIKE(UnzipFileInfoType)
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipFileCount: Failed to open ZIP file: [' & csZipName & ']',CZ_ZIP_ERR_FILE_OPEN)
+    Self.Errors.SetError('GetZipFileCount: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
     IF FileHandle = CZ_INVALID_HANDLE_VALUE
-       Self.Errors.SetError('GetZipFileCount: ZIP file does not exist or cannot be accessed: [' & csZipName & ']', CZ_INVALID_HANDLE_VALUE)
+       Self.Trace('GetZipFileCount: ZIP file does not exist or cannot be accessed: [' & csZipName & ']')
     ELSE
       SELF.ZipApi.CloseFile(FileHandle)
        Self.Trace('GetZipFileCount: ZIP file exists but could not be opened by unzOpen') 
@@ -734,6 +770,10 @@ FileInfo  LIKE(UnzipFileInfoType)
    ! Go to the next file in the ZIP
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   END
+ ! Anything but the end of the list means that the archive is damaged
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+    Self.Errors.SetError('GetZipFileCount: Error reading the list of files', Result)
+  END
  
  ! Close the ZIP file
   SELF.ZipApi.unzClose(unzFH)
@@ -764,9 +804,13 @@ AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP 
 FileHandle                  LONG
 
 FileInfoSplit               GROUP,OVER(FileInfo.DosDate)
-DateWord                      USHORT   ! upper 16 bits
-TimeWord                      USHORT   ! lower 16 bits
+TimeWord                      USHORT   ! lower 16 bits: hhhhhmmm mmmsssss (seconds / 2)
+DateWord                      USHORT   ! upper 16 bits: yyyyyyym mmmddddd (years since 1980)
                             END
+DosHigh                     LONG,AUTO
+DosMid                      LONG,AUTO
+DosLow                      LONG,AUTO
+i                           LONG,AUTO
   CODE
    Self.Trace('GetZipContents: Start') 
   SetCursor(Cursor:Wait)
@@ -800,7 +844,7 @@ TimeWord                      USHORT   ! lower 16 bits
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipContents: Failed to open ZIP file: [' & csZipName & ']' , CZ_ZIP_ERR_FILE_OPEN)
+    Self.Errors.SetError('GetZipContents: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
@@ -843,25 +887,36 @@ TimeWord                      USHORT   ! lower 16 bits
     ContentsQueue.flag = FileInfo.flag
     ContentsQueue.compression_method = FileInfo.compression_method
    
-   ! Convert CRC from ULONG to STRING(8)
-    ContentsQueue.crc = FileInfo.crc
+   ! CRC as 8 hex digits, the usual notation; decimal can need 10
+    LOOP i = 1 TO 8
+      ContentsQueue.crc[i] = SUB('0123456789ABCDEF', BAND(BSHIFT(FileInfo.crc, (i - 8) * 4), 0Fh) + 1, 1)
+    END
    
     ContentsQueue.compressed_size = FileInfo.compressed_size
     ContentsQueue.uncompressed_size = FileInfo.uncompressed_size
    
-   ! Extract date and time from DOS date
-    ContentsQueue.ZipFileDate = FileInfoSplit.DateWord
-    ContentsQueue.ZipFileTime = FileInfoSplit.TimeWord
+   ! Convert the DOS date and time to Clarion values; 0 if not valid
+    ContentsQueue.ZipFileDate = 0
+    ContentsQueue.ZipFileTime = 0
+    DosHigh = BSHIFT(FileInfoSplit.DateWord, -9) + 1980
+    DosMid  = BAND(BSHIFT(FileInfoSplit.DateWord, -5), 0Fh)
+    DosLow  = BAND(FileInfoSplit.DateWord, 1Fh)
+    IF DosMid >= 1 AND DosMid <= 12 AND DosLow >= 1
+      ContentsQueue.ZipFileDate = DATE(DosMid, DosLow, DosHigh)
+      ! DATE turns 31 February into a day in March
+      IF DAY(ContentsQueue.ZipFileDate) <> DosLow THEN ContentsQueue.ZipFileDate = 0.
+    END
+    DosHigh = BSHIFT(FileInfoSplit.TimeWord, -11)
+    DosMid  = BAND(BSHIFT(FileInfoSplit.TimeWord, -5), 3Fh)
+    DosLow  = BAND(FileInfoSplit.TimeWord, 1Fh) * 2
+    IF ContentsQueue.ZipFileDate AND DosHigh <= 23 AND DosMid <= 59 AND DosLow <= 59
+      ContentsQueue.ZipFileTime = ((DosHigh * 60 + DosMid) * 60 + DosLow) * 100 + 1
+    END
 
    
-   ! Check if this is a directory entry (ends with '/' or '\')
-   ! First normalize the path to ensure consistent handling
-   SELF.StringUtils.Start()
-   SELF.StringUtils.SetValue(FileName)
-   ! Convert all backslashes to forward slashes for consistent checking
-   SELF.StringUtils.ReplaceAll('\', '/')
-   ! Check if it ends with a slash
-   ContentsQueue.IsFolder = Self.StringUtils.EndsWith('\') 
+   ! Same test as ExtractZipFile: ends with a slash, or has the folder attribute
+    i = LEN(FileName)
+    ContentsQueue.IsFolder = CHOOSE(FileName[i] = '/' OR FileName[i] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, 1, 0)
 
    
     ADD(ContentsQueue)
@@ -869,6 +924,10 @@ TimeWord                      USHORT   ! lower 16 bits
    
    ! Go to the next file in the ZIP
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
+  END
+ ! Anything but the end of the list means that the archive is damaged
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+    Self.Errors.SetError('GetZipContents: Error reading the list of files', Result)
   END
  
  ! Close the ZIP file
