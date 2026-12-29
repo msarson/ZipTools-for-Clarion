@@ -989,7 +989,7 @@ LeadByte                      STRING(12)
 Padding                       STRING(2)
                             END
   CODE
-  IF NOT cz_GetCPInfo(CZ_CP_ACP, ADDRESS(CodePageInfo)) THEN RETURN FALSE.
+  IF NOT cz_GetCPInfo(CZ_CP_ACP, ADDRESS(CodePageInfo)) THEN RETURN TRUE.    ! Not known: be strict
   RETURN CHOOSE(CodePageInfo.MaxCharSize > 1, TRUE, FALSE)
 
 !--------------------------------------------------------------------

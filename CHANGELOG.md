@@ -30,6 +30,9 @@ All notable changes to the ZipTools project will be documented in this file.
 - The date in the ZIP comes from the file itself. The date in the queue is only used if that cannot be read (#34)
 - A password of only spaces is refused with error -209. Before, it made a ZIP without encryption. In a ZIP with a password, empty files are now stored without encryption, because they have no data (#22)
 - A failed write gives -1010 instead of -1007 (#10)
+- When the PC's Windows language setting is Japanese, Chinese, Korean or UTF-8, an entry whose name is not valid text there is refused with error -206. Windows would write it under another name (#35)
+- `ZipStringUtilsClass.ReplaceAt` and `ReplaceAll` no longer ignore spaces at the end of the text to find and of the replacement, so use `CLIP` on padded variables. Before, a replacement that ended in a space cut off the end of the result (#37)
+- `ReplaceAll` does not search the inserted text again: replacing `\\` with `\` turns four backslashes into two (#37)
 
 ### Added
 - Files of 4 GB and more, and ZIP files of more than 4 GB. With a zlibwapi.dll that is too old for this, such a file gives error -1009 (#9)
@@ -38,6 +41,9 @@ All notable changes to the ZipTools project will be documented in this file.
 - `ZipReaderClass.GetZipTotalBytes` (#24)
 - `CZ_ZIP_OVERWRITE_APPEND` adds files to an existing ZIP. Before, it replaced the ZIP (#6). Adding a name that is already in the ZIP makes a second entry with that name. The existing ZIP is changed in place, so keep a copy if you cannot afford to lose it
 - `ZipFileUtilitiesClass.AddSelectedFiles` and `AddZipFolder`, to fill the file queue without showing a dialog (#14, #17)
+- More threads now make zipping faster. Files of up to 4 MB are compressed at the same time instead of one by one: 30 files of 1 to 4 MB took about a quarter of the time with 8 threads as with one. Larger files are still compressed one at a time. 8 threads use about 35 MB more memory than before (#38)
+- `GetErrorMessage` can be called without an error code: it then returns the text of the last error (#37)
+- `ZipApiWrapper` methods for names on any Windows language setting: `UpperCase`, `IsMultiByte`, `IsCharStart`, `FindText`, `LastBackslash` and `EndsInBackslash` (#35, #36)
 
 ### Fixed
 - Random access violation when zipping with several threads (#4)
@@ -64,6 +70,9 @@ All notable changes to the ZipTools project will be documented in this file.
 - Empty folders were left out of the ZIP (#22)
 - Files changed in the other half of the year were stored one hour off because of summer time (#34)
 - Folders were not marked as folders in `GetZipContents` (#19)
+- Folder and file names with Japanese, Chinese or Korean characters could be cut in the middle of a character (#35)
+- Two entries whose names differ only in the case of an accented letter, such as `é.txt` and `É.txt`, are the same file when extracting, as they are for Windows (#36)
+- Several error codes had no text (#37)
 
 ### Known limits
 - If reading or writing a file over 4 MB fails halfway, the call returns -1010 and an incomplete copy of that file stays in the ZIP. zlib cannot remove it
