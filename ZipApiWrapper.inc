@@ -124,7 +124,7 @@ CreateDirectory         PROCEDURE(*CSTRING lpPathName),BOOL
 DeleteFile              PROCEDURE(*CSTRING lpFileName),BOOL
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC
 ODS                     PROCEDURE(*CSTRING lpOutputString)
-WaitForThread           PROCEDURE(LONG ThreadID),LONG
+WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG
 Sleep                   PROCEDURE(ULONG dwMilliseconds)
 GetFileSize             PROCEDURE(*LONG hFile),ULONG
 FlushFileBuffers        PROCEDURE(LONG hFile),BOOL
