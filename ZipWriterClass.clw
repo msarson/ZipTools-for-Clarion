@@ -71,13 +71,13 @@ Result        LONG,AUTO
   ZipEntryName = SELF.StringUtils.GetValue()
 
   Zip64 = CHOOSE(FileSize >= CZ_ZIP64_FROM, 1, 0)
-  ! A folder entry has no data to encrypt
-  IF SUB(ZipEntryName, LEN(ZipEntryName), 1) <> '/' THEN Password = SELF.Options.Password.
+  ! Folders and empty files have no data to encrypt
+  IF FileSize > 0 THEN Password = SELF.Options.Password.
 
   Result = SELF.ReadPiece(hFile, ReadBuf, FileSize, BytesRead)
   IF Result <> 0 THEN RETURN Result.
 
-  IF Password <> '' AND FileSize > 0
+  IF Password <> ''
     ! The CRC is needed before the entry is opened, so a larger file is read twice
     Crc = SELF.ZipApi.crc32(0, ReadBuf, BytesRead)
     IF BytesRead < FileSize
@@ -200,8 +200,8 @@ TotalWritten  ULONG
   ! ambiguous; 'Password <> ''' yields a clean logical result. No CLIP needed -
   ! comparing a string to '' already ignores trailing blanks.
   HasPassword = CHOOSE(Self.Options.Password <> '', TRUE, FALSE)
-  ! A folder entry has no data to encrypt
-  IF SUB(ZipEntryName, LEN(ZipEntryName), 1) = '/' THEN HasPassword = FALSE.
+  ! Folders and empty files have no data to encrypt
+  IF UncSize = 0 THEN HasPassword = FALSE.
 
   !===============================================================
   ! Original file path is no longer required since we're using the buffer directly

@@ -290,6 +290,11 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     Self.Errors.SetError('CreateZipFile: DLL not available', CZ_ZIP_ERR_DLL)
     RETURN 1
   END
+  IF LEN(Options.Password) > 0 AND Options.Password = ''
+    ! Clarion sees only spaces as blank, so the files would be stored unencrypted
+    Self.Errors.SetError('CreateZipFile: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN 1
+  END
   Self.Options = Options
   ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
   IF Self.Options.Threads < 1
@@ -379,13 +384,15 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
 
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
+    WorkQueue = FileQueue
+    WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
     CLEAR(Names)
     ! Compared without case, because Windows cannot extract both a.txt and A.TXT
-    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(FileQueue.ZipFileName, |
-      CHOOSE(FileQueue.BaseFolder = '', Self.BaseFolder, FileQueue.BaseFolder), FileQueue.IsFolder))
+    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, |
+      CHOOSE(WorkQueue.BaseFolder = '', Self.BaseFolder, WorkQueue.BaseFolder), WorkQueue.IsFolder))
     GET(Names, Names.EntryName)
     IF NOT ERRORCODE()
-      IF FileQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
+      IF WorkQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
         Self.Trace('CreateZipFile: name already used in this zip, not added: ' & FileQueue.ZipFileName)
         DuplicateCount += 1
         IF DuplicateCount = 1 THEN DuplicateFile = FileQueue.ZipFileName.
@@ -393,11 +400,10 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
       CYCLE
     END
     ADD(Names, Names.EntryName)
-    WorkQueue = FileQueue
     ADD(WorkQueue)
-    IF FileQueue.IsFolder = 0
+    IF WorkQueue.IsFolder = 0
       FileCount += 1
-      TotalFileSize += FileQueue.uncompressed_size
+      TotalFileSize += WorkQueue.uncompressed_size
     END
   END
   FREE(Names)
@@ -801,6 +807,7 @@ FileExt                CSTRING(10)  ! For storing file extension
     IF ThreadContext.FileQueue.IsFolder = 1
       Result = 0                                   ! nothing to read: only a name ending in "/" is written
       UseStoreMethod = TRUE
+      ThreadContext.Writer.CompressionLevel = CZ_Z_DEFAULT_LEVEL     ! not the level of the previous file
       FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_FILE_READ_ATTRIBUTES, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, CZ_FILE_FLAG_BACKUP_SEMANTICS, 0)
       IF FileHandle <> CZ_INVALID_HANDLE_VALUE
         DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
