@@ -29,7 +29,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - Two `CreateZipFile` calls at the same time could crash each other (#11)
 - `CreateZipFile` could wait forever when a worker did not start (#16)
 - `CreateZipFile` reported success when closing the ZIP failed (#12)
-- `BaseFolder` works with or without a trailing backslash. Without one, entry names started with a slash (#11)
+- `BaseFolder` works with or without a trailing backslash. Without one, entry names started with a slash. Upper and lower case no longer matter: before, a file whose path differed only in case lost its folder (#11)
 - Unsafe entry names could write files outside the output folder (#3)
 - A wrong password or damaged entry destroyed the existing file. Files are now replaced only after the entry has been read completely (#8)
 - Files in folders with a dot in the name were not extracted (#5)
