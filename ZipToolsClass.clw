@@ -471,7 +471,13 @@ TotalFileSize               ULONG
     ZipMutex &= NULL
   END
 
-  SELF.ZipApi.zipClose(zipFH, Self.Comment)
+  ! zipClose writes the central directory: if it fails the archive is unreadable
+  IF SELF.ZipApi.zipClose(zipFH, Self.Comment) <> CZ_ZIP_OK
+    ErrorCount += 1
+    IF Self.Errors.GetErrorCode() = CZ_Z_OK          ! keep an earlier write error: it is the cause
+      Self.Errors.SetError('CreateZipFile: zipClose failed', CZ_ZIP_ERR_FILE_CLOSE)
+    END
+  END
 
   ! Final safety net: if errors were counted (e.g. a worker thread failed to
   ! start) but no specific error code was captured, set a generic one so a
