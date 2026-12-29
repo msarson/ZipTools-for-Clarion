@@ -106,7 +106,8 @@ pos   LONG
 ext   STRING(32)
   CODE
   pos = INSTRING('.', fileName, -1, LEN(CLIP(fileName)))
-  IF pos > 1
+  ! A dot before the last path separator belongs to a folder name
+  IF pos > 1 AND ~INSTRING('\', fileName, 1, pos) AND ~INSTRING('/', fileName, 1, pos)
     ext = SUB(fileName, pos+1, LEN(CLIP(fileName)) - pos)
     RETURN UPPER(ext)
   ELSE
@@ -114,7 +115,7 @@ ext   STRING(32)
   END
 
 ZipStringUtilsClass.NormalizePath PROCEDURE(STRING path)
-FilePath STRING(FILE:MaxFilePath)
+IsUNC    BYTE
   CODE
   ! Handle empty path
   IF ~path
@@ -128,9 +129,15 @@ FilePath STRING(FILE:MaxFilePath)
   ! Normalize path: forward slashes to backslashes
   SELF.ReplaceAll('/', '\')
 
+  ! A leading double backslash marks a network (UNC) path and must be kept
+  IsUNC = CHOOSE(SUB(SELF.GetValue(), 1, 2) = '\\', TRUE, FALSE)
+
   ! Collapse double backslashes
   SELF.ReplaceAll('\\', '\')
 
+  IF IsUNC
+    RETURN '\' & SELF.GetValue()
+  END
   RETURN SELF.GetValue()
 
 ZipStringUtilsClass.EnsureTrailingSlash PROCEDURE(STRING path)

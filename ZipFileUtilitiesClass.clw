@@ -341,34 +341,28 @@ Success                                           BOOL(TRUE)
     RETURN TRUE
   END
   
-  ! Call PathOnly to ensure we're only working with a directory path
-  ! This handles cases where someone might pass a full path with filename
+  ! The argument is always a folder. Folder names may contain dots, so never
+  ! guess that the last part is a file name; callers strip file names first.
   CleanPath = DirectoryPath
 
-  ! Find last backslash
-  IF SELF.StringUtils.GetFileExtension(DirectoryPath) <> ''
-    CleanPath = SELF.PathOnly(DirectoryPath)
-  ELSE
-    CleanPath = DirectoryPath
-  END
-  
-  ! If PathOnly returned empty but original path wasn't empty,
-  ! it might be just a filename or a relative path without backslashes
-  IF ~CleanPath AND DirectoryPath
-    CleanPath = DirectoryPath
-  END
-  
   ! Convert STRING parameter to CSTRING
   DirectoryPathCString = CleanPath
   
   ! Normalize path and ensure it ends with a backslash
   TempPath = SELF.StringUtils.EnsureTrailingSlash(SELF.StringUtils.NormalizePath(DirectoryPathCString))
    
-  ! Start with the drive root (e.g., "C:\")
-  CurrentPath = SUB(TempPath, 1, 3)
-   
   ! Create each directory level, ensuring each parent exists before creating children
-  i = 4  ! Start after drive letter and colon (e.g., "C:\")
+  IF SUB(TempPath, 1, 2) = '\\'
+    ! Network path: "\\server\share\" cannot be created, so start after it
+    i = INSTRING('\', TempPath, 1, 3)
+    IF i THEN i = INSTRING('\', TempPath, 1, i + 1).
+    IF i = 0 THEN RETURN FALSE.  ! No share name
+    i += 1
+  ELSE
+    i = 1                                       ! Relative path, e.g. "ab\cd\"
+    IF SUB(TempPath, 2, 1) = ':' THEN i = 3.    ! After the drive, e.g. "C:"
+    IF SUB(TempPath, i, 1) = '\' THEN i += 1.   ! After the root backslash
+  END
   LOOP WHILE i <= LEN(CLIP(TempPath))
     ! Find the next backslash
     NextSlash = INSTRING('\', TempPath, 1, i)

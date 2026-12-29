@@ -37,6 +37,11 @@ GetZipContents   PROCEDURE(*STRING ZipFileName, *ZipQueueType ContentsQueue),BOO
 GetZipFileCount  PROCEDURE(*STRING ZipFileName),LONG  ! Get number of files in ZIP
 GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed size of ZIP contents
 
+! Extraction helpers
+GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath),BYTE,PRIVATE
+CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE
+KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount),BYTE,PRIVATE
+
 ! Debug and error handling
 Trace            PROCEDURE(STRING Message)
                 END

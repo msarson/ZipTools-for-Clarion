@@ -14,6 +14,11 @@
   Include('ZipReaderClass.inc'),ONCE
   INCLUDE('ZipToolsClass.inc'),ONCE
 
+! Windows API values used while extracting
+UZ_CREATE_NEW              EQUATE(1)    ! CreateFile: fail if the file exists
+UZ_ERROR_FILE_EXISTS       EQUATE(80)
+UZ_MOVEFILE_REPLACE        EQUATE(1)    ! MoveFileEx: replace an existing file
+
 !====================================================================
 
 !--------------------------------------------------------------------
@@ -49,6 +54,11 @@ BytesWritten      ULONG
 FileHandle        LONG
 FileName          CSTRING(65536)
 FilePath          CSTRING(FILE:MaxFilePath*2)
+TempPath          CSTRING(FILE:MaxFilePath+1)
+TotalWritten      ULONG
+FileComplete      BYTE(FALSE)
+MoveFlags         LONG
+RefusedCount      LONG                ! Existing files kept because of UZ_OVERWRITE_FAIL
 DirectoryPath     CSTRING(FILE:MaxFilePath+1)
 Result            LONG
 OutputDir         CSTRING(FILE:MaxFilePath+1)
@@ -85,7 +95,15 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
     OF EVENT:OpenWindow
       OutputDir = CLIP(Self.UnzipOptions.OutputFolder)
       ! Use StringUtils to ensure trailing slash
-      OutputDir = SELF.StringUtils.EnsureTrailingSlash(OutputDir)
+      FilePath = SELF.StringUtils.EnsureTrailingSlash(OutputDir)
+      ! Work with the full path, so every entry can be checked against it
+      Result = SELF.ZipApi.GetFullPathName(FilePath, OutputDir)
+      IF FilePath = '' OR Result = 0 OR Result >= SIZE(OutputDir)
+        Self.Errors.SetError('ExtractZipFile: Output folder is blank or not valid [' & FilePath & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+        ClosingWindow = 1
+        POST(EVENT:CloseWindow)
+        CYCLE
+      END
 
       csZipName = CLIP(Self.UnzipOptions.ZipName)
       unzFH = SELF.ZipApi.unzOpen(csZipName)
@@ -132,8 +150,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
         CLEAR(FileInfo)
         Result = SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL)
         IF Result = CZ_Z_OK
-          IF FileName
-            FilePath = OutputDir & FileName
+          IF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FileInfo.size_filename, FilePath)
+            Self.Errors.SetError('ExtractZipFile: Unsafe or invalid entry name refused [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
+            ClosingWindow = 1
+            POST(EVENT:CloseWindow)
+          ELSIF FileName
             Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
 
             IF FileName[LEN(CLIP(FileName))] = '/' OR FileName[LEN(CLIP(FileName))] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
@@ -143,6 +164,8 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ClosingWindow = 1
                 POST(EVENT:CloseWindow)
               END
+            ELSIF SELF.KeepExistingFile(FilePath, MoveFlags, RefusedCount)
+              Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
             ELSE
               DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
               IF DirectoryPath
@@ -160,6 +183,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ! comparing a string to '' already ignores trailing blanks.
                 IF Self.UnzipOptions.Password = ''
                   Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+                  Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
                   ClosingWindow = 1
                   POST(EVENT:CloseWindow)
                 ELSE
@@ -176,9 +200,13 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
               FileOpened = CHOOSE(Result = CZ_Z_OK,1,0)
 
               IF FileOpened
-                FileHandle = SELF.ZipApi.CreateFile(FilePath, CZ_GENERIC_WRITE, 0,,CZ_CREATE_ALWAYS, CZ_FILE_ATTRIBUTE_NORMAL, CZ_NULL)
+                ! Write to a temporary file, so an existing file is only replaced
+                ! once the entry has been read and verified completely
+                FileComplete = FALSE
+                TotalWritten = 0
+                FileHandle = SELF.CreateTempFile(FilePath, TempPath)
                 IF FileHandle <> CZ_INVALID_HANDLE_VALUE
-                  Self.Trace('ExtractZipFile: Writing to [' & CLIP(FilePath) & ']')
+                  Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
                   LOOP
                     BytesRead = SELF.ZipApi.unzReadCurrentFile(unzFH, FileBuffer, SIZE(FileBuffer))
                     IF BytesRead < 0
@@ -187,6 +215,12 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       BREAK
                     END
                     IF BytesRead = 0
+                      ! FFFFFFFFh means the real size is stored elsewhere (Zip64)
+                      IF TotalWritten = FileInfo.uncompressed_size OR FileInfo.uncompressed_size = 0FFFFFFFFh
+                        FileComplete = TRUE
+                      ELSE
+                        Self.Errors.SetError('ExtractZipFile: Entry is incomplete [' & CLIP(FileName) & ']', CZ_ZIP_ERR_FILE_READ)
+                      END
                       BREAK
                     END
                     IF NOT SELF.ZipApi.WriteFile(FileHandle, FileBuffer, BytesRead, BytesWritten) OR BytesWritten <> BytesRead
@@ -194,8 +228,15 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       ClosingWindow = 1
                       BREAK
                     END
+                    TotalWritten += BytesWritten
                   END
-                  SELF.ZipApi.CloseFile(FileHandle)
+                  IF FileComplete AND NOT SELF.ZipApi.SetFileDosTime(FileHandle, FileInfo.dosDate)
+                    Self.Trace('ExtractZipFile: No valid date stored for [' & CLIP(FileName) & ']')
+                  END
+                  IF NOT SELF.ZipApi.CloseFile(FileHandle)
+                    Self.Errors.SetError('ExtractZipFile: Failed to close output file [' & CLIP(TempPath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+                    FileComplete = FALSE
+                  END
                 ELSE
                   Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                 END
@@ -203,8 +244,19 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 Result = SELF.ZipApi.unzCloseCurrentFile(unzFH)
                 IF Result <> CZ_Z_OK
                   Self.Errors.SetError('ExtractZipFile: unzCloseCurrentFile returned error ', CZ_ZIP_ERR_EXTRACT)
+                  FileComplete = FALSE                    ! Also reports a CRC mismatch
                 END
                 FileOpened = FALSE
+
+                IF TempPath
+                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags)
+                    Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+                    FileComplete = FALSE
+                  END
+                  IF NOT FileComplete AND NOT SELF.ZipApi.DeleteFile(TempPath)
+                    Self.Trace('ExtractZipFile: Could not delete temporary file [' & CLIP(TempPath) & ']')
+                  END
+                END
               ELSE
                 Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
                 ClosingWindow = 1
@@ -249,6 +301,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
     END
   END
 
+  ! Report files that were not replaced, unless something worse happened
+  IF RefusedCount > 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
+    Self.Errors.SetError('ExtractZipFile: ' & RefusedCount & ' existing file(s) not replaced', CZ_ZIP_ERR_FILE_EXISTS)
+  END
+
   ! Prepare return value
   IF ClosingWindow = 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Trace('ExtractZipFile: Completed successfully')
@@ -282,6 +339,142 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
   Self.Trace('ExtractZipFile: End with return value ' & ReturnValue)
 
   RETURN ReturnValue
+
+!--------------------------------------------------------------------
+! GetEntryTarget - Works out where a ZIP entry may be written
+!
+! Entry names come from the archive and cannot be trusted. A name that could
+! leave the output folder, or that Windows would open as something else
+! (device, stream, name with trailing dots or spaces), is refused as it is.
+! It is never changed into another name.
+!
+! Parameters:
+!   OutputDir - Full path of the output folder, with a trailing backslash
+!   EntryName - Entry name from the archive
+!   NameSize  - Length of the entry name according to the archive
+!   FilePath  - Receives the full path to write to
+!
+! Returns:
+!   TRUE if the entry is safe to extract, FALSE if it must be refused
+!--------------------------------------------------------------------
+ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath)
+RawPath           CSTRING(FILE:MaxFilePath+1)
+PartName          STRING(FILE:MaxFilePath)
+NameLen           LONG,AUTO
+PartStart         LONG(1)
+DotPos            LONG,AUTO
+Result            LONG,AUTO
+i                 LONG,AUTO
+  CODE
+  FilePath = ''
+  NameLen = LEN(EntryName)
+  ! A different length means the name contains a null character
+  IF NameLen = 0 OR NameLen <> NameSize THEN RETURN FALSE.
+  ! Windows cannot open longer paths, and a truncated one is another file
+  IF LEN(OutputDir) + NameLen >= FILE:MaxFilePath THEN RETURN FALSE.
+
+  LOOP i = 1 TO NameLen + 1
+    IF i > NameLen OR EntryName[i] = '\' OR EntryName[i] = '/'
+      IF i = 1 THEN RETURN FALSE.                  ! Rooted or network path
+      IF i > PartStart
+        ! Also covers '..'. A folder part that is exactly '.' is harmless; test
+        ! its length, because comparing with '.' would also accept '. '
+        IF (EntryName[i-1] = '.' OR EntryName[i-1] = ' ') AND |
+           NOT (EntryName[i-1] = '.' AND i - PartStart = 1 AND i <= NameLen)
+          RETURN FALSE
+        END
+
+        ! Device names are reserved with any extension
+        PartName = UPPER(EntryName[PartStart : i-1])
+        DotPos = INSTRING('.', PartName, 1, 1)
+        IF DotPos THEN PartName = SUB(PartName, 1, DotPos-1).
+        CASE PartName
+        OF 'CON' OROF 'PRN' OROF 'AUX' OROF 'NUL' OROF 'CONIN$' OROF 'CONOUT$' OROF 'CLOCK$'
+          RETURN FALSE
+        END
+        IF (PartName[1:3] = 'COM' OR PartName[1:3] = 'LPT') AND PartName[5 : SIZE(PartName)] = ''
+          ! Windows also accepts superscript 1, 2 and 3
+          IF INSTRING(PartName[4], '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
+        END
+      END
+      PartStart = i + 1
+    ELSIF VAL(EntryName[i]) < 32 OR INSTRING(EntryName[i], ':*?"<<>|', 1, 1)
+      RETURN FALSE                                 ! Drive, stream or invalid character
+    END
+  END
+
+  ! Second check: let Windows resolve the path and make sure it is still
+  ! inside the output folder ('./' is the output folder itself)
+  RawPath = OutputDir & EntryName
+  Result = SELF.ZipApi.GetFullPathName(RawPath, FilePath)
+  IF Result < LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
+     UPPER(SUB(FilePath, 1, LEN(OutputDir))) <> UPPER(OutputDir)
+    FilePath = ''
+    RETURN FALSE
+  END
+  RETURN TRUE
+
+!--------------------------------------------------------------------
+! KeepExistingFile - Applies the Overwrite option to one target file
+!
+! Parameters:
+!   FilePath     - Full path of the target file
+!   MoveFlags    - Receives the MoveFileEx flags to use; replacing is only
+!                  allowed when the option or the user said so
+!   RefusedCount - Increased when the option forbids replacing the file
+!
+! Returns:
+!   TRUE if the target exists and must be left alone, FALSE to extract
+!--------------------------------------------------------------------
+ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount)
+  CODE
+  MoveFlags = 0
+  IF SELF.ZipApi.GetFileAttributes(FilePath) = -1 THEN RETURN FALSE.   ! No such file
+
+  CASE SELF.UnzipOptions.Overwrite
+  OF UZ_OVERWRITE_SILENT
+    MoveFlags = UZ_MOVEFILE_REPLACE
+  OF UZ_OVERWRITE_ASK
+    IF MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No) <> BUTTON:Yes
+      RETURN TRUE
+    END
+    MoveFlags = UZ_MOVEFILE_REPLACE
+  ELSE
+    RefusedCount += 1
+    RETURN TRUE
+  END
+  RETURN FALSE
+
+!--------------------------------------------------------------------
+! CreateTempFile - Creates a new temporary file next to the target file
+!
+! Being in the same folder, it can be moved over the target in one step.
+!
+! Parameters:
+!   FilePath - Full path of the target file
+!   TempPath - Receives the path of the temporary file, blank on failure
+!
+! Returns:
+!   File handle, or CZ_INVALID_HANDLE_VALUE on failure
+!--------------------------------------------------------------------
+ZipReaderClass.CreateTempFile PROCEDURE(*CSTRING FilePath, *CSTRING TempPath)
+Folder            CSTRING(FILE:MaxFilePath+1)
+Handle            LONG,AUTO
+Seed              LONG,AUTO
+i                 LONG,AUTO
+  CODE
+  Folder = SUB(FilePath, 1, INSTRING('\', FilePath, -1, LEN(FilePath)))
+  Seed = RANDOM(10000, 99000)
+  LOOP i = 1 TO 100
+    ! Short name, so it fits wherever the folder itself fits
+    TempPath = Folder & 'zt' & Seed + i & '.tmp'
+    Handle = SELF.ZipApi.CreateFile(TempPath, CZ_GENERIC_WRITE, 0,,UZ_CREATE_NEW, CZ_FILE_ATTRIBUTE_NORMAL, CZ_NULL)
+    IF Handle <> CZ_INVALID_HANDLE_VALUE THEN RETURN Handle.
+    IF SELF.ZipApi.GetLastError() <> UZ_ERROR_FILE_EXISTS THEN BREAK.
+  END
+  TempPath = ''
+  RETURN CZ_INVALID_HANDLE_VALUE
+
 ZipReaderClass.GetZipTotalSize PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
 FileName                    CSTRING(FILE:MaxFilePath+1)
