@@ -37,11 +37,15 @@ REM Copy INC and CLW files to Accessory\Libsrc\win (excluding ZipClassTesting fi
 echo Copying INC and CLW files to "%LibsrcPath%"...
 if not exist "%SourcePath%*.inc" set "Failed=1" & echo ERROR: No INC files found in "%SourcePath%"
 if not exist "%SourcePath%*.clw" set "Failed=1" & echo ERROR: No CLW files found in "%SourcePath%"
-for %%F in ("%SourcePath%*.inc" "%SourcePath%*.clw") do if /I not "%%~nF"=="ZipClassTesting" call :CopyFile "%%~nxF" "%LibsrcPath%"
+REM "call" expands its arguments a second time, which breaks paths containing
+REM ^ or %%, so the destination is passed to CopyFile in a variable
+set "Dest=%LibsrcPath%"
+for %%F in ("%SourcePath%*.inc" "%SourcePath%*.clw") do if /I not "%%~nF"=="ZipClassTesting" call :CopyFile "%%~nxF"
 
 REM Copy TPL file to Accessory\Template\win
 echo Copying TPL file to "%TemplatePath%"...
-call :CopyFile ZipTools.tpl "%TemplatePath%"
+set "Dest=%TemplatePath%"
+call :CopyFile ZipTools.tpl
 
 if defined Failed goto :InstallFailed
 
@@ -62,18 +66,20 @@ if not exist "%BinPath%\%1" goto :InstallDllCopy
 echo WARNING: %1 already exists in "%BinPath%"
 set "Overwrite="
 set /p "Overwrite=Do you want to overwrite the existing %1? This may affect compatibility with other tools. (Y/N): "
-set Overwrite 2>nul | findstr /I /X /C:"Overwrite=Y" > nul
+REM Keep "2>nul" first: written after the name, "set" searches for "Overwrite "
+2>nul set Overwrite| findstr /I /X /C:"Overwrite=Y" > nul
 if errorlevel 1 echo Skipping %1 installation.& exit /b 0
 :InstallDllCopy
 echo Copying %1 to "%BinPath%"...
-call :CopyFile %1 "%BinPath%"
+set "Dest=%BinPath%"
+call :CopyFile %1
 exit /b 0
 
 REM --------------------------------------------------------------------
-REM CopyFile name folder - copies one file from SourcePath, noting failures
+REM CopyFile name - copies one file from SourcePath to Dest, noting failures
 :CopyFile
-copy /Y "%SourcePath%%~1" "%~2\" > nul
-if errorlevel 1 set "Failed=1" & echo ERROR: Failed to copy %~1 to "%~2"
+copy /Y "%SourcePath%%~1" "%Dest%\" > nul
+if errorlevel 1 set "Failed=1" & echo ERROR: Failed to copy %~1 to "%Dest%"
 exit /b 0
 
 :Usage
