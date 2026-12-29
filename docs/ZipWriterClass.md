@@ -32,7 +32,9 @@ Destruct()
 
 ### `AddFileToZip`
 
-Adds one file or folder to an open ZIP, reading the file in pieces. This is the method `CreateZipFile` uses.
+Adds one file or folder to an open ZIP. This is the method `CreateZipFile` uses.
+
+A file of up to 4 MB that fits in `ReadBuf` is read and compressed before the ZIP is locked, so several threads can do this at the same time. A larger file is read in pieces and compressed while the ZIP is locked.
 
 ```clarion
 AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
@@ -153,7 +155,7 @@ ZIP passwords (ZipCrypto) are weak protection, and AES is not supported.
 Internal buffer for compression operations:
 
 ```clarion
-ZipCompBuf &STRING  ! Buffer for compressed data
+ZipCompBuf &STRING  ! Buffer for compressed data, allocated when it is first needed
 ZipCompCap  ULONG   ! Capacity of compressed buffer
 ```
 
@@ -170,9 +172,12 @@ The `ZipWriterClass` is designed to work with the `ZipToolsClass` and `ZipWorker
 The class is used by the worker threads of `CreateZipFile`, where each thread:
 
 1. Opens a file and reads the first piece
-2. Locks the ZIP
-3. Writes the entry, compressing it if appropriate
-4. Unlocks the ZIP
+2. Compresses it in its own memory, if the file is not over 4 MB and is not stored
+3. Locks the ZIP
+4. Writes the entry; a file over 4 MB is compressed here
+5. Unlocks the ZIP
+
+So more threads speed up compressing files of up to 4 MB. Larger files are compressed one at a time. If a worker has no memory for the compressed data, the file is compressed in step 4 instead.
 
 ## Adaptive Compression
 

@@ -148,8 +148,9 @@ The `ZipWorkerClass` is designed to work with the `ZipToolsClass` to enable mult
 
 1. Receives a subset of files to process
 2. Opens each file and reads it in pieces of up to 4 MB
-3. Locks the ZIP and writes the entry; the zlib DLL compresses and calculates the CRC as it is written
-4. Records progress and errors for the main thread
+3. Compresses a file of up to 4 MB in its own memory, unless it is stored without compression
+4. Locks the ZIP and writes the entry; a file over 4 MB is compressed as it is written
+5. Records progress and errors for the main thread
 
 The class implements an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size:
 
@@ -162,7 +163,8 @@ The class implements an adaptive compression strategy that automatically selects
 ## Performance Considerations
 
 - There are at most 8 worker threads
-- One file at a time is written to the ZIP, and compression happens during the write, so more threads mainly help with opening and reading many files
+- More threads speed up compressing files of up to 4 MB. Larger files are compressed one at a time, because that happens while the ZIP is locked
+- Each worker uses up to about 8.5 MB for its buffers
 - For very small files, the overhead of threading may outweigh the benefits
 - The class supports two distribution strategies:
   - Count-based: Distributes an equal number of files to each thread

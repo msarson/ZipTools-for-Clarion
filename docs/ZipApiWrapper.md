@@ -122,7 +122,7 @@ zipOpenNewFileInZip3(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CS
 Opens a new entry. This is the method the library uses.
 
 ```clarion
-zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64)
+zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0)
 ```
 
 **Parameters:**
@@ -133,6 +133,7 @@ zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG met
 - `password`: Password, blank for none
 - `crcForCrypting`: CRC of the uncompressed data (required if a password is used)
 - `zip64`: 1 for files of 4 GB and more
+- `raw` (optional): 1 if you write data that is already compressed. Close the entry with `zipCloseFileInZipRaw`
 
 **Returns:** 0 on success, error code on failure
 

@@ -21,8 +21,8 @@ ZipWriterClass   CLASS,TYPE,THREAD,MODULE('ZipWriterClass.clw'),LINK('ZipWriterC
 ZipApi           &ZipAPIWrapper  ! Reference to the ZIP API wrapper
 Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
-ZipCompBuf       &STRING         ! Fixed-size buffer for compressed data
-ZipCompCap       ULONG           ! Capacity of compressed buffer (fixed at initialization)
+ZipCompBuf       &STRING         ! Buffer for compressed data, allocated when it is first needed
+ZipCompCap       ULONG           ! Capacity of ZipCompBuf
 Options          LIKE(ZipOptionsType)
 CompressionLevel LONG            ! Deflate level (1-9) for the next entry; not used when the entry is stored
 
@@ -38,6 +38,7 @@ ReadFileToBuffer        PROCEDURE(STRING FileName, *STRING BufRef, ULONG MaxSize
 ! ZIP entry operations
 AddFileToZip            PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod),LONG,VIRTUAL
 ReadPiece               PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULONG BytesRead),LONG,PRIVATE
+CompressPiece           PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText),ULONG,PRIVATE
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>),LONG,VIRTUAL
 
 ! Utility methods
