@@ -59,6 +59,9 @@ TotalWritten      ULONG
 FileComplete      BYTE(FALSE)
 MoveFlags         LONG
 RefusedCount      LONG                ! Existing files kept because of UZ_OVERWRITE_FAIL
+Cancelled         BYTE(FALSE)
+Written           QUEUE(UnzipWrittenQueueType)
+                  END
 DirectoryPath     CSTRING(FILE:MaxFilePath+1)
 Result            LONG
 OutputDir         CSTRING(FILE:MaxFilePath+1)
@@ -164,8 +167,13 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ClosingWindow = 1
                 POST(EVENT:CloseWindow)
               END
-            ELSIF SELF.KeepExistingFile(FilePath, MoveFlags, RefusedCount)
+            ELSIF SELF.KeepExistingFile(FilePath, Written, MoveFlags, RefusedCount, Cancelled)
               Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
+              IF Cancelled
+                Self.Errors.SetError('ExtractZipFile: Cancelled by the user', CZ_ZIP_ERR_FILE_EXISTS2)
+                ClosingWindow = 1
+                POST(EVENT:CloseWindow)
+              END
             ELSE
               DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
               IF DirectoryPath
@@ -252,7 +260,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                     Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                     FileComplete = FALSE
                   END
-                  IF NOT FileComplete AND NOT SELF.ZipApi.DeleteFile(TempPath)
+                  IF FileComplete
+                    Written.FileKey = UPPER(FilePath)
+                    GET(Written, Written.FileKey)
+                    IF ERRORCODE() THEN ADD(Written, Written.FileKey).
+                  ELSIF NOT SELF.ZipApi.DeleteFile(TempPath)
                     Self.Trace('ExtractZipFile: Could not delete temporary file [' & CLIP(TempPath) & ']')
                   END
                 END
@@ -426,26 +438,48 @@ i                 LONG,AUTO
 !
 ! Parameters:
 !   FilePath     - Full path of the target file
+!   Written      - Files written by this call. A zip can hold the same name
+!                  twice; the later entry replaces the earlier one
 !   MoveFlags    - Receives the MoveFileEx flags to use; replacing is only
 !                  allowed when the option or the user said so
 !   RefusedCount - Increased when the option forbids replacing the file
+!   Cancelled    - Set to TRUE when the user stops the extraction
 !
 ! Returns:
 !   TRUE if the target exists and must be left alone, FALSE to extract
 !--------------------------------------------------------------------
-ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount)
+ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled)
+Answer            LONG,AUTO
   CODE
   MoveFlags = 0
   IF SELF.ZipApi.GetFileAttributes(FilePath) = -1 THEN RETURN FALSE.   ! No such file
+
+  Written.FileKey = UPPER(FilePath)
+  GET(Written, Written.FileKey)
+  IF NOT ERRORCODE()
+    MoveFlags = UZ_MOVEFILE_REPLACE
+    RETURN FALSE
+  END
 
   CASE SELF.UnzipOptions.Overwrite
   OF UZ_OVERWRITE_SILENT
     MoveFlags = UZ_MOVEFILE_REPLACE
   OF UZ_OVERWRITE_ASK
-    IF MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No) <> BUTTON:Yes
+    SETCURSOR()
+    Answer = MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, '&Yes|Yes to &all|&No|&Cancel', 3)
+    SETCURSOR(CURSOR:Wait)
+    CASE Answer
+    OF 1                                            ! Yes
+      MoveFlags = UZ_MOVEFILE_REPLACE
+    OF 2                                            ! Yes to all: stop asking in this call
+      SELF.UnzipOptions.Overwrite = UZ_OVERWRITE_SILENT
+      MoveFlags = UZ_MOVEFILE_REPLACE
+    OF 3                                            ! No
+      RETURN TRUE
+    ELSE                                            ! Cancel
+      Cancelled = TRUE
       RETURN TRUE
     END
-    MoveFlags = UZ_MOVEFILE_REPLACE
   ELSE
     RefusedCount += 1
     RETURN TRUE
