@@ -175,7 +175,7 @@ QuickWindow         WINDOW('ZIP Test Interface'),AT(,,500,420),CENTER,GRAY,IMM,A
           GET(QZipF, 1)
           folderPathTemp = QZipF.ZipFileName
               ! Extract folder path from first file
-          slashPosTemp = INSTRING('\', folderPathTemp, 1, SIZE(folderPathTemp))
+          slashPosTemp = ZipClass.ZipApi.LastBackslash(folderPathTemp)
           IF slashPosTemp > 0
             folderPathTemp = folderPathTemp[1:slashPosTemp-1]
           END

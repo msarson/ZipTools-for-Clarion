@@ -71,8 +71,8 @@ SelectFilesToZip    PROCEDURE(*ZipQueueType FileQueue),BOOL,VIRTUAL
 SelectFolderToZip   PROCEDURE(*ZipQueueType FileQueue, BYTE IncludeBaseFolder=TRUE),BOOL,VIRTUAL
 
 
-! Get the message for an error code (delegates to Errors)
-GetErrorMessage PROCEDURE(LONG zErrCode),STRING
+! Get the message for an error code, or for the last error without one (delegates to Errors)
+GetErrorMessage PROCEDURE(<LONG zErrCode>),STRING
 
 !Legacy error handling (delegates to Errors)
 GetzError       PROCEDURE(),STRING

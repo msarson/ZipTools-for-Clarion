@@ -113,7 +113,7 @@ ReplaceAt PROCEDURE(LONG pos, LONG skip, STRING replacement)
 
 - `pos` - The position in the string where replacement should begin (1-based)
 - `skip` - The number of characters to skip/replace
-- `replacement` - The string to insert at the specified position
+- `replacement` - The string to insert at the specified position. Spaces at its end are inserted too, so `CLIP` a padded variable. Spaces at the end of the whole result are removed, as in `SetValue`
 
 #### Example
 
@@ -127,7 +127,7 @@ Result = StringUtils.GetValue()
 
 ### ReplaceAll
 
-Replaces all occurrences of a substring with another string in the internal buffer.
+Replaces all occurrences of a substring with another string in the internal buffer. The search continues after the inserted text, so replacing `\\` with `\` turns four backslashes into two.
 
 ```clarion
 ReplaceAll PROCEDURE(STRING find, STRING replacement)
@@ -135,8 +135,8 @@ ReplaceAll PROCEDURE(STRING find, STRING replacement)
 
 #### Parameters
 
-- `find` - The substring to find and replace
-- `replacement` - The string to replace with
+- `find` - The substring to find and replace. Spaces at its end count too, so `CLIP` a padded variable. Nothing happens if it is blank
+- `replacement` - The string to replace with, including any spaces at its end, as in `ReplaceAt`
 
 #### Example
 

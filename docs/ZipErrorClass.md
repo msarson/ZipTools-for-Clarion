@@ -88,8 +88,6 @@ The `ZipErrorClass` handles the following error codes (defined in ZipEquates.inc
 The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT` (2), `CZ_Z_STREAM_ERROR` (-2), `CZ_Z_DATA_ERROR` (-3), `CZ_Z_MEM_ERROR` (-4), `CZ_Z_BUF_ERROR` (-5), `CZ_Z_VERSION_ERROR` (-6) and `CZ_ZIP_ERR_ALLOC` (-7).
 
 ### Extended Clarion-zLib Error Codes
-
-Only -206, -209, -210, -212, -213 and -214 have their own message; the others in this list give 'Unknown error'.
 - `CZ_ZIP_ERR_FILE_OPEN2` (-201): Error opening file
 - `CZ_ZIP_ERR_FILE_READ2` (-202): Error reading file
 - `CZ_ZIP_ERR_FILE_WRITE2` (-203): Error writing file
@@ -197,8 +195,9 @@ This centralized approach ensures consistent error reporting and handling throug
 
 ```clarion
 ! Example of error delegation in ZipToolsClass
-ZipToolsClass.GetErrorMessage PROCEDURE(LONG zErrCode)
+ZipToolsClass.GetErrorMessage PROCEDURE(<LONG zErrCode>)
   CODE
+  IF OMITTED(zErrCode) THEN RETURN Self.Errors.GetErrorMessage().
   RETURN Self.Errors.GetErrorMessage(zErrCode)
 
 ZipToolsClass.GetErrorCode PROCEDURE()

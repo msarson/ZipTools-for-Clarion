@@ -80,7 +80,7 @@ temp        &STRING
     RETURN
   END
   sourceLen = SELF.Length
-  replaceLen = LEN(CLIP(replacement))
+  replaceLen = LEN(replacement)            ! Spaces at its end are part of it
   newLen = sourceLen - skip + replaceLen
   SELF.EnsureCap(newLen)
 
@@ -94,13 +94,15 @@ temp        &STRING
 ZipStringUtilsClass.ReplaceAll PROCEDURE(STRING find, STRING replacement)
 pos    LONG
 skip   LONG
+start  LONG(1)
   CODE
-  skip = LEN(CLIP(find))
-  IF skip = 0 THEN RETURN.
-  LOOP
-    pos = INSTRING(find, SELF.Buffer[1:SELF.Length], 1, 1)
+  IF LEN(CLIP(find)) = 0 THEN RETURN.
+  skip = LEN(find)                         ! Spaces at its end are part of it
+  LOOP WHILE start <= SELF.Length
+    pos = SELF.ZipApi.FindText(find, SELF.Buffer[1:SELF.Length], start)
     IF ~pos THEN BREAK.
     SELF.ReplaceAt(pos, skip, replacement)
+    start = pos + LEN(replacement)         ! The inserted text is not searched again
   END
 
 ZipStringUtilsClass.GetFileExtension PROCEDURE(STRING fileName)
@@ -109,7 +111,7 @@ ext   STRING(32)
   CODE
   pos = INSTRING('.', fileName, -1, LEN(CLIP(fileName)))
   ! A dot before the last path separator belongs to a folder name
-  IF pos > 1 AND ~INSTRING('\', fileName, 1, pos) AND ~INSTRING('/', fileName, 1, pos)
+  IF pos > 1 AND ~SELF.ZipApi.FindText('\', fileName, pos) AND ~INSTRING('/', fileName, 1, pos)
     ext = SUB(fileName, pos+1, LEN(CLIP(fileName)) - pos)
     RETURN UPPER(ext)
   ELSE
@@ -134,8 +136,10 @@ IsUNC    BYTE
   ! A leading double backslash marks a network (UNC) path and must be kept
   IsUNC = CHOOSE(SUB(SELF.GetValue(), 1, 2) = '\\', TRUE, FALSE)
 
-  ! Collapse double backslashes
-  SELF.ReplaceAll('\\', '\')
+  ! Collapse double backslashes; one pass only halves a longer run
+  LOOP WHILE SELF.ZipApi.FindText('\\', SELF.GetValue())
+    SELF.ReplaceAll('\\', '\')
+  END
 
   IF IsUNC
     RETURN '\' & SELF.GetValue()
@@ -155,7 +159,7 @@ NormalizedPath STRING(FILE:MaxFilePath)
   END
 
   ! Check if path already ends with a backslash
-  IF NormalizedPath[LEN(CLIP(NormalizedPath))] <> '\'
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(NormalizedPath))
     RETURN CLIP(NormalizedPath) & '\'
   END
   RETURN CLIP(NormalizedPath)
@@ -165,7 +169,6 @@ NormalizedPath STRING(FILE:MaxFilePath)
 
 ZipStringUtilsClass.GetFileNameOnly PROCEDURE(STRING path)
 i        LONG
-pLen     LONG
 FilePath STRING(FILE:MaxFilePath)
   CODE
   ! Handle empty path
@@ -175,17 +178,10 @@ FilePath STRING(FILE:MaxFilePath)
 
   ! First normalize the path
   FilePath = SELF.NormalizePath(path)
-  pLen = LEN(FilePath)
 
-  ! Walk backwards for the last backslash
-  LOOP i = pLen TO 1 BY -1
-    IF FilePath[i] = '\'
-      RETURN SUB(FilePath, i+1, pLen-i)
-    END
-  END
-
-  ! No backslash found - whole thing is the file name
-  RETURN FilePath
+  ! Without a backslash the whole thing is the file name
+  i = SELF.ZipApi.LastBackslash(FilePath)
+  RETURN SUB(FilePath, i+1, LEN(FilePath)-i)
 
 !--------------------------------------------------------------------
 ! GetEntryName - Name a file or folder gets in the zip, with backslashes
@@ -287,7 +283,7 @@ Parts      CSTRING(FILE:MaxFilePath+4)
   CODE
   IF SUB(path, 2, 1) = ':' AND SUB(path, 3, 1) <> '\' THEN RETURN TRUE.
   Parts = '\' & path & '\'
-  RETURN CHOOSE(INSTRING('\.\', Parts, 1, 1) > 0 OR INSTRING('\..\', Parts, 1, 1) > 0, TRUE, FALSE)
+  RETURN CHOOSE(SELF.ZipApi.FindText('\.\', Parts) > 0 OR SELF.ZipApi.FindText('\..\', Parts) > 0, TRUE, FALSE)
 
 !--------------------------------------------------------------------
 ! ResolvePath - Gives the full path of a path with "." or ".." parts
@@ -314,7 +310,6 @@ PathLen    ULONG,AUTO
 
 ZipStringUtilsClass.GetPathOnly PROCEDURE(STRING path)
 i        LONG
-pLen     LONG
 FilePath STRING(FILE:MaxFilePath)
   CODE
   ! Handle empty path
@@ -324,15 +319,10 @@ FilePath STRING(FILE:MaxFilePath)
 
   ! First normalize the path
   FilePath = SELF.NormalizePath(path)
-  pLen = LEN(FilePath)
 
-  ! Check for last backslash
-  LOOP i = pLen TO 1 BY -1
-    IF FilePath[i] = '\'
-      ! Return up to (but not including) the last '\'
-      RETURN SUB(FilePath, 1, i-1)
-    END
-  END
+  ! Return up to (but not including) the last '\'
+  i = SELF.ZipApi.LastBackslash(FilePath)
+  IF i THEN RETURN SUB(FilePath, 1, i-1).
 
   ! No path separator found
   RETURN ''
@@ -357,7 +347,7 @@ start  LONG
   END
 
   start = bLen - sLen + 1
-  IF SUB(SELF.GetValue(), start, sLen) = CLIP(suffix)
+  IF SUB(SELF.GetValue(), start, sLen) = CLIP(suffix) AND SELF.ZipApi.IsCharStart(SELF.GetValue(), start)
     RETURN 1
   ELSE
     RETURN 0

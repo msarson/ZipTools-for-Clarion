@@ -76,7 +76,7 @@
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
-              cz_CharUpperBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharUpperBuffA')
+              cz_CharUpperBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharUpperBuffW')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
               cz_ODS(*CSTRING lpOutputString),RAW,PASCAL,NAME('OutputDebugStringA')
               cz_WaitForThread(LONG hHandle, LONG dwMilliseconds),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
@@ -88,6 +88,8 @@
               cz_MultiByteToWideChar(ULONG CodePage, ULONG dwFlags, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpWideCharStr, LONG cchWideChar),LONG,PASCAL,RAW,NAME('MultiByteToWideChar')
               cz_WideCharToMultiByte(ULONG CodePage, ULONG dwFlags, LONG lpWideCharStr, LONG cchWideChar, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpDefaultChar, LONG lpUsedDefaultChar),LONG,PASCAL,RAW,NAME('WideCharToMultiByte')
               cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
+              cz_IsDBCSLeadByte(LONG TestChar),BOOL,PASCAL,RAW,NAME('IsDBCSLeadByte')
+              cz_GetCPInfo(ULONG CodePage, LONG lpCPInfo),BOOL,PASCAL,RAW,NAME('GetCPInfo')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
               cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
@@ -292,7 +294,7 @@ hDll      UNSIGNED
   CODE
   PathLen = cz_GetModuleFileName(0, Path, SIZE(Path))
   IF PathLen > 0 AND PathLen < SIZE(Path) - 1
-    PathLen = INSTRING('\', Path, -1, PathLen)
+    PathLen = Self.LastBackslash(Path)
     IF PathLen > 0 AND PathLen + LEN(CLIP(DllName)) < SIZE(Path)
       Path = SUB(Path, 1, PathLen) & CLIP(DllName)
       hDll = cz_LoadLibrary(Path)
@@ -587,7 +589,8 @@ RetValue                        LONG,AUTO
 ! has separate accents too.
 !
 ! Parameters:
-!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM or CZ_CP_UTF8
+!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM, CZ_CP_UTF8 or the number of
+!                              any other Windows code page, such as 1252
 !   Source - The name to convert
 !   Dest   - Receives the converted name
 !
@@ -626,7 +629,7 @@ IsExact                     BYTE(TRUE)
   IF NOT SELF.WideToName(ToCodePage, ADDRESS(Wide), WideLen, Dest) THEN IsExact = FALSE.
   RETURN IsExact
 
-! Part of ConvertName: UTF-16 to ToCodePage, with the same return value
+! Part of ConvertName and UpperCase: UTF-16 to ToCodePage. TRUE if Dest is exactly the same text
 ZipApiWrapper.WideToName PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest)
 DestLen                     LONG,AUTO
 UsedDefault                 LONG                                    ! Set if a character was replaced
@@ -918,10 +921,133 @@ ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
   CODE
   RETURN cz_GetFullPathName(lpFileName, SIZE(lpBuffer), lpBuffer, CZ_NULL)
 
-! Makes a name upper case the way Windows does: unlike UPPER(), also accented letters
+!--------------------------------------------------------------------
+! UpperCase - Makes a name upper case the way Windows compares file names
+!
+! Unlike UPPER() this includes accented letters. A letter stays as it is when the
+! code page does not have its capital. CharUpperBuffA would use a similar letter:
+! on the Arabic code page it turns both e-acute and e-grave into E, which would
+! make two different files look the same.
+!
+! The length never changes. Bytes that are not a valid character stay as they are.
+!--------------------------------------------------------------------
 ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
+Wide                        STRING(4),AUTO                          ! One character in UTF-16
+Capital                     CSTRING(9)
+NameLen                     LONG,AUTO
+CharLen                     LONG,AUTO
+WideLen                     LONG,AUTO
+i                           LONG(1)
   CODE
-  IF LEN(AnyName) > 0 THEN cz_CharUpperBuff(ADDRESS(AnyName), LEN(AnyName)).
+  NameLen = LEN(AnyName)
+  LOOP WHILE i <= NameLen
+    CharLen = 1
+    CASE VAL(AnyName[i])
+    OF 97 TO 122                                                    ! a to z
+      AnyName[i] = CHR(VAL(AnyName[i]) - 32)
+    OF 128 TO 255
+      DO OtherCharacter
+    END
+    i += CharLen
+  END
+
+OtherCharacter ROUTINE
+  IF cz_IsDBCSLeadByte(VAL(AnyName[i]))
+    CharLen = 2
+  ELSIF cz_GetACP() = CZ_CP_UTF8
+    CASE VAL(AnyName[i])
+    OF 0C2h TO 0DFh
+      CharLen = 2
+    OF 0E0h TO 0EFh
+      CharLen = 3
+    OF 0F0h TO 0F4h
+      CharLen = 4
+    END
+  END
+  IF i + CharLen - 1 > NameLen
+    CharLen = 1
+  ELSIF CharLen > 1 AND VAL(AnyName[i+1]) < 40h                     ! Never a second byte
+    CharLen = 1
+  END
+  ! 8 = MB_ERR_INVALID_CHARS
+  WideLen = cz_MultiByteToWideChar(CZ_CP_ACP, 8, ADDRESS(AnyName) + i - 1, CharLen, ADDRESS(Wide), 2)
+  IF WideLen > 0
+    cz_CharUpperBuff(ADDRESS(Wide), WideLen)
+    IF SELF.WideToName(CZ_CP_ACP, ADDRESS(Wide), WideLen, Capital) AND LEN(Capital) = CharLen
+      AnyName[i : i+CharLen-1] = Capital
+    END
+  ELSIF NOT cz_IsDBCSLeadByte(VAL(AnyName[i]))
+    CharLen = 1                                                     ! UTF-8: the next byte can be a letter
+  END
+
+! TRUE if the Windows code page has characters of more than one byte: Japanese, Chinese, Korean or UTF-8
+ZipApiWrapper.IsMultiByte PROCEDURE()
+CodePageInfo                GROUP                                   ! CPINFO
+MaxCharSize                   ULONG
+DefaultChar                   STRING(2)
+LeadByte                      STRING(12)
+Padding                       STRING(2)
+                            END
+  CODE
+  IF NOT cz_GetCPInfo(CZ_CP_ACP, ADDRESS(CodePageInfo)) THEN RETURN FALSE.
+  RETURN CHOOSE(CodePageInfo.MaxCharSize > 1, TRUE, FALSE)
+
+!--------------------------------------------------------------------
+! IsCharStart - Tells if the byte at a position is the start of a character
+!
+! On Japanese, Chinese and Korean code pages the second byte of a character can
+! have the value of a backslash or a |. Every search for one of those must use
+! this method, or FindText, LastBackslash or EndsInBackslash. The second byte is
+! never below 40h, so slashes, dots and colons can be searched for in the normal way.
+!
+! The bytes just before Pos that can be a first byte are counted: whatever comes
+! before them ends a character, so they pair up from there, and with an odd
+! number the last one belongs with the byte at Pos.
+!
+! Returns:
+!   FALSE for the second byte of a character, otherwise TRUE
+!--------------------------------------------------------------------
+ZipApiWrapper.IsCharStart PROCEDURE(STRING AnyText, LONG Pos)
+i                       LONG,AUTO
+  CODE
+  IF VAL(AnyText[Pos]) < 40h THEN RETURN TRUE.
+  i = Pos - 1
+  LOOP WHILE i > 0
+    IF VAL(AnyText[i]) < 81h THEN BREAK.             ! Never a first byte: no need to ask Windows
+    IF NOT cz_IsDBCSLeadByte(VAL(AnyText[i])) THEN BREAK.
+    i -= 1
+  END
+  RETURN CHOOSE((Pos - 1 - i) % 2 = 0, TRUE, FALSE)
+
+! INSTRING for whole characters: position of Find in AnyText from Start on, or 0
+ZipApiWrapper.FindText    PROCEDURE(STRING Find, STRING AnyText, LONG Start=1)
+Pos                     LONG,AUTO
+  CODE
+  Pos = Start - 1
+  LOOP
+    Pos = INSTRING(Find, AnyText, 1, Pos + 1)
+    IF Pos = 0 THEN RETURN 0.
+    IF NOT SELF.IsCharStart(AnyText, Pos) THEN CYCLE.
+    ! The match must not end inside a character either
+    IF Pos + LEN(Find) > LEN(AnyText) THEN RETURN Pos.
+    IF SELF.IsCharStart(AnyText, Pos + LEN(Find)) THEN RETURN Pos.
+  END
+
+! Position of the last backslash in a path, or 0
+ZipApiWrapper.LastBackslash PROCEDURE(STRING Path)
+i                       LONG,AUTO
+  CODE
+  LOOP i = LEN(Path) TO 1 BY -1
+    IF Path[i] = '\' AND SELF.IsCharStart(Path, i) THEN RETURN i.
+  END
+  RETURN 0
+
+! TRUE if the last character is a backslash. Trailing spaces count: CLIP a STRING first
+ZipApiWrapper.EndsInBackslash PROCEDURE(STRING Path)
+  CODE
+  IF LEN(Path) = 0 THEN RETURN FALSE.
+  IF Path[LEN(Path)] <> '\' THEN RETURN FALSE.
+  RETURN SELF.IsCharStart(Path, LEN(Path))
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG

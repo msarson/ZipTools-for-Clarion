@@ -56,15 +56,16 @@ FilesUtility ZipFileUtilitiesClass
 ! GetErrorMessage - Gets error message for a specific error code
 !
 ! Parameters:
-!   zErrCode - Error code to get message for
+!   zErrCode - Error code to get message for. If omitted, the last error
 !
 ! Returns:
 !   Error message string
 !
 ! This method delegates to the ZipErrorClass for centralized error handling
 !--------------------------------------------------------------------
-ZipToolsClass.GetErrorMessage PROCEDURE(LONG zErrCode)
+ZipToolsClass.GetErrorMessage PROCEDURE(<LONG zErrCode>)
   CODE
+  IF OMITTED(zErrCode) THEN RETURN Self.Errors.GetErrorMessage().
   RETURN Self.Errors.GetErrorMessage(zErrCode)
 
 !--------------------------------------------------------------------

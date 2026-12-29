@@ -56,18 +56,18 @@ attrib                            BYTE
                                 END
 
   CODE
-  Pos = INSTRING('|', Found, 1, 1)
+  Pos = SELF.ZipApi.FindText('|', Found)
 
   IF Pos  ! Multi-Selected files
     ASSERT(Pos > 1)
     Path = Found[1 : Pos-1]
-    IF Found[Pos-1] <> '\'
+    IF Path <> '' AND NOT SELF.ZipApi.EndsInBackslash(Path)
       Path = Path & '\'
     END
 
     LOOP
       NameStart = Pos + 1
-      Pos = INSTRING('|', Found, 1, NameStart)
+      Pos = SELF.ZipApi.FindText('|', Found, NameStart)
       IF ~Pos THEN Pos = LEN(Found) + 1.
 
       FullName = Path & Found[NameStart : Pos-1]
@@ -136,7 +136,7 @@ Pos                             LONG,AUTO
 
   CODE
   IF FolderPath = '' THEN RETURN.  ! No folder: leave FileQueue and BaseFolder as they are
-  IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(FolderPath))
     FolderPath = CLIP(FolderPath) & '\'
   END
   FolderPath = SELF.StringUtils.ResolvePath(FolderPath)   ! C:\a\b\.. is C:\a, whose name is "a"
@@ -144,12 +144,8 @@ Pos                             LONG,AUTO
 
   IF IncludeBaseFolder
     ! The base path is the parent: cut back to the backslash before the last one
-    LOOP Pos = LEN(CLIP(FolderPath)) - 1 TO 1 BY -1
-      IF FolderPath[Pos] = '\'
-        BasePath = FolderPath[1 : Pos]
-        BREAK
-      END
-    END
+    Pos = SELF.ZipApi.LastBackslash(SUB(FolderPath, 1, LEN(CLIP(FolderPath)) - 1))
+    IF Pos THEN BasePath = FolderPath[1 : Pos].
   END
 
   ! When BasePath equals FolderPath the folder itself has no entry name, so it is not added
@@ -225,7 +221,7 @@ SlashPos                            LONG,AUTO
   FileCount = 0
   
   ! Ensure folder path ends with a backslash - simplified
-  IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(FolderPath))
     FolderPath = CLIP(FolderPath) & '\'
   END
   
@@ -262,10 +258,7 @@ SlashPos                            LONG,AUTO
     ! Check if it's a directory
     IF BAND(ff:attrib, CZ_FILE_ATTRIBUTE_DIRECTORY)
       ! Recursively scan subfolder - ensure path ends with backslash
-      SubFolderPath = FullPath
-      IF SubFolderPath[LEN(CLIP(SubFolderPath))] <> '\'
-        SubFolderPath = CLIP(SubFolderPath) & '\'
-      END
+      SubFolderPath = CLIP(FullPath) & '\'
       
       ! Add this folder to the queue even if it's empty
       CLEAR(FileQueue)
@@ -378,8 +371,8 @@ Success                                           BOOL(TRUE)
   ! Create each directory level, ensuring each parent exists before creating children
   IF SUB(TempPath, 1, 2) = '\\'
     ! Network path: "\\server\share\" cannot be created, so start after it
-    i = INSTRING('\', TempPath, 1, 3)
-    IF i THEN i = INSTRING('\', TempPath, 1, i + 1).
+    i = SELF.ZipApi.FindText('\', TempPath, 3)
+    IF i THEN i = SELF.ZipApi.FindText('\', TempPath, i + 1).
     IF i = 0 THEN RETURN FALSE.  ! No share name
     i += 1
   ELSE
@@ -389,7 +382,7 @@ Success                                           BOOL(TRUE)
   END
   LOOP WHILE i <= LEN(CLIP(TempPath))
     ! Find the next backslash
-    NextSlash = INSTRING('\', TempPath, 1, i)
+    NextSlash = SELF.ZipApi.FindText('\', TempPath, i)
     IF NextSlash = 0
       NextSlash = LEN(CLIP(TempPath)) + 1
     END
