@@ -46,6 +46,7 @@
               cz_deflate(LONG strm, LONG flush),LONG,PASCAL,RAW,DLL(_fp_)
               cz_deflateEnd(LONG strm),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_crc32(ULONG crc, LONG buf, ULONG len),ULONG,PASCAL,RAW,DLL(_fp_)
+              cz_NormalizeString(LONG NormForm, LONG lpSrcString, LONG cwSrcLength, LONG lpDstString, LONG cwDstLength),LONG,PASCAL,RAW,DLL(_fp_)
             END
 
 
@@ -124,6 +125,9 @@ fp_deflate    UNSIGNED,NAME('cz_deflate')
 fp_deflateEnd UNSIGNED,NAME('cz_deflateEnd')
 fp_crc32  UNSIGNED,NAME('cz_crc32')
 
+hNormaliz     unsigned
+fp_NormalizeString    UNSIGNED,NAME('cz_NormalizeString')
+
 !================================================================
 ! Binding guard. The handles and pointers above are shared by every thread in
 ! the process, so they are bound once, under BindLock, and never cleared after
@@ -170,6 +174,7 @@ ZipApiWrapper.Destruct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
 Result    LONG
+DllName   CSTRING(20)
 
   CODE
   IF LibsBound THEN RETURN LEVEL:Benign.
@@ -239,6 +244,15 @@ BindAll ROUTINE
   Result = Self.BindCoreFunc(fp_deflate,       hZlib1, hZlibWapi, 'deflate',       Result)
   Result = Self.BindCoreFunc(fp_deflateEnd,    hZlib1, hZlibWapi, 'deflateEnd',    Result)
   Result = Self.BindCoreFunc(fp_crc32,         hZlib1, hZlibWapi, 'crc32',         Result)
+
+  ! ---------------- Windows function for file names; optional
+  IF hNormaliz = 0
+    DllName = 'normaliz.dll'
+    hNormaliz = cz_LoadLibrary(DllName)
+  END
+  IF hNormaliz <> 0
+    Self.BindFunc(fp_NormalizeString, hNormaliz, 'NormalizeString', Result)
+  END
 
 
 !-------------------------------
@@ -540,6 +554,11 @@ RetValue                        LONG,AUTO
 !--------------------------------------------------------------------
 ! ConvertName - Converts a file name from one code page to another
 !
+! UTF-8 can store an accent as a separate character, as macOS often does. Such a
+! name is first changed to the usual form with one character. If that form does
+! not exist in ToCodePage the name is tried as it is: the Vietnamese code page
+! has separate accents too.
+!
 ! Parameters:
 !   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM or CZ_CP_UTF8
 !   Source - The name to convert
@@ -553,9 +572,9 @@ RetValue                        LONG,AUTO
 ZipApiWrapper.ConvertName PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest)
 Wide                        STRING(LEN(Source) * 2 + 2),AUTO        ! UTF-16
 WideLen                     LONG,AUTO
-DestLen                     LONG,AUTO
+Composed                    STRING(LEN(Source) * 2 + 2),AUTO        ! UTF-16
+ComposedLen                 LONG,AUTO
 IsExact                     BYTE(TRUE)
-UsedDefault                 LONG                                    ! Set if a character was replaced
   CODE
   Dest = ''
   IF FromCodePage = ToCodePage OR SELF.IsAscii(Source)
@@ -572,20 +591,32 @@ UsedDefault                 LONG                                    ! Set if a c
     IF WideLen = 0 THEN RETURN FALSE.
   END
 
+  IF IsExact AND FromCodePage = CZ_CP_UTF8 AND fp_NormalizeString <> 0
+    ! 1 = NormalizationC. If it fails, go on without it
+    ComposedLen = cz_NormalizeString(1, ADDRESS(Wide), WideLen, ADDRESS(Composed), LEN(Source))
+    IF ComposedLen > 0 AND SELF.WideToName(ToCodePage, ADDRESS(Composed), ComposedLen, Dest) THEN RETURN TRUE.
+  END
+  IF NOT SELF.WideToName(ToCodePage, ADDRESS(Wide), WideLen, Dest) THEN IsExact = FALSE.
+  RETURN IsExact
+
+! Part of ConvertName: UTF-16 to ToCodePage, with the same return value
+ZipApiWrapper.WideToName PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest)
+DestLen                     LONG,AUTO
+UsedDefault                 LONG                                    ! Set if a character was replaced
+  CODE
   IF ToCodePage = CZ_CP_UTF8 OR (ToCodePage = CZ_CP_ACP AND cz_GetACP() = CZ_CP_UTF8)
     ! UTF-8 has every character, and Windows does not accept the options below
-    DestLen = cz_WideCharToMultiByte(ToCodePage, 0, ADDRESS(Wide), WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, CZ_NULL)
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 0, WidePtr, WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, CZ_NULL)
   ELSE
     ! 400h = WC_NO_BEST_FIT_CHARS: never use a similar character instead
-    DestLen = cz_WideCharToMultiByte(ToCodePage, 400h, ADDRESS(Wide), WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, ADDRESS(UsedDefault))
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 400h, WidePtr, WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, ADDRESS(UsedDefault))
   END
   IF DestLen = 0
     Dest = ''
     RETURN FALSE
   END
   Dest[DestLen + 1] = '<0>'
-  IF UsedDefault THEN IsExact = FALSE.
-  RETURN IsExact
+  RETURN CHOOSE(UsedDefault = 0, TRUE, FALSE)
 
 ZipApiWrapper.IsAscii PROCEDURE(*CSTRING Name)
 i                       LONG,AUTO

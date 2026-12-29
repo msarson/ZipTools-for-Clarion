@@ -100,6 +100,7 @@ zipOpenNewFileInZip3    PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo
 ! Opens a new entry; filename is in the Windows code page. zip64=1 is needed for files of 4 GB and more
 zipOpenNewEntry         PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64),LONG
 ConvertName             PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest),BYTE
+WideToName              PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest),BYTE,PRIVATE
 IsAscii                 PROCEDURE(*CSTRING Name),BYTE,PRIVATE
 
 ! UNZIP API (functions for extracting and reading ZIP files)
