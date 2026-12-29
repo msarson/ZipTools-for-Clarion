@@ -377,8 +377,12 @@ i                 LONG,AUTO
     IF i > NameLen OR EntryName[i] = '\' OR EntryName[i] = '/'
       IF i = 1 THEN RETURN FALSE.                  ! Rooted or network path
       IF i > PartStart
-        ! Also covers '.' and '..'
-        IF EntryName[i-1] = '.' OR EntryName[i-1] = ' ' THEN RETURN FALSE.
+        ! Also covers '..'. A folder part that is exactly '.' is harmless; test
+        ! its length, because comparing with '.' would also accept '. '
+        IF (EntryName[i-1] = '.' OR EntryName[i-1] = ' ') AND |
+           NOT (EntryName[i-1] = '.' AND i - PartStart = 1 AND i <= NameLen)
+          RETURN FALSE
+        END
 
         ! Device names are reserved with any extension
         PartName = UPPER(EntryName[PartStart : i-1])
@@ -400,10 +404,10 @@ i                 LONG,AUTO
   END
 
   ! Second check: let Windows resolve the path and make sure it is still
-  ! inside the output folder
+  ! inside the output folder ('./' is the output folder itself)
   RawPath = OutputDir & EntryName
   Result = SELF.ZipApi.GetFullPathName(RawPath, FilePath)
-  IF Result <= LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
+  IF Result < LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
      UPPER(SUB(FilePath, 1, LEN(OutputDir))) <> UPPER(OutputDir)
     FilePath = ''
     RETURN FALSE
