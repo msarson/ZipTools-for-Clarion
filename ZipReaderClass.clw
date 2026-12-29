@@ -275,7 +275,8 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                     FileComplete = FALSE
                   END
                   IF FileComplete
-                    Written.FileKey = UPPER(FilePath)
+                    Written.FileKey = FilePath
+                    SELF.ZipApi.UpperCase(Written.FileKey)
                     GET(Written, Written.FileKey)
                     IF ERRORCODE() THEN ADD(Written, Written.FileKey).
                   ELSIF NOT SELF.ZipApi.DeleteFile(TempPath)
@@ -492,11 +493,12 @@ i                 LONG,AUTO
   END
 
   ! Second check: let Windows resolve the path and make sure it is still
-  ! inside the output folder ('./' is the output folder itself)
+  ! inside the output folder ('./' is the output folder itself). OutputDir is
+  ! already a full path, so its case does not change
   RawPath = OutputDir & EntryName[NameStart : NameLen]
   Result = SELF.ZipApi.GetFullPathName(RawPath, FilePath)
   IF Result < LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
-     UPPER(SUB(FilePath, 1, LEN(OutputDir))) <> UPPER(OutputDir)
+     SUB(FilePath, 1, LEN(OutputDir)) <> OutputDir
     FilePath = ''
     RETURN FALSE
   END
@@ -523,7 +525,8 @@ Answer            LONG,AUTO
   MoveFlags = 0
   IF SELF.ZipApi.GetFileAttributes(FilePath) = -1 THEN RETURN FALSE.   ! No such file
 
-  Written.FileKey = UPPER(FilePath)
+  Written.FileKey = FilePath
+  SELF.ZipApi.UpperCase(Written.FileKey)           ! UPPER() leaves accented letters alone
   GET(Written, Written.FileKey)
   IF NOT ERRORCODE()
     MoveFlags = UZ_MOVEFILE_REPLACE
