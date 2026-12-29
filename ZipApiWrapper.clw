@@ -17,7 +17,7 @@
               cz_zipWriteInFileInZip(LONG zipHandle, LONG pBuf, ULONG len),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipCloseFileInZipRaw(LONG zipFile, LONG uncompressed_size, ULONG crc32),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipCloseFileInZip(LONG zipFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
-              cz_zipClose(LONG zipFile, *CSTRING global_comment),LONG,PASCAL,RAW,PROC,DLL(_fp_)
+              cz_zipClose(LONG zipFile, LONG lpglobal_comment),LONG,PASCAL,RAW,PROC,DLL(_fp_)
               cz_zipOpenNewFileInZip(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip2(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip3(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextralield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting),LONG,PASCAL,RAW,DLL(_fp_)
@@ -287,7 +287,8 @@ RetValue                            LONG
 ZipApiWrapper.zipClose    PROCEDURE(LONG zipFile, *CSTRING global_comment)
 RetValue                    LONG
   CODE
-  RetValue = cz_zipClose(zipFile, global_comment)
+  ! NULL keeps the comment of an archive opened for append; '' would erase it
+  RetValue = cz_zipClose(zipFile, CHOOSE(global_comment = '', CZ_NULL, ADDRESS(global_comment)))
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: zipClose', RetValue)
   END

@@ -134,7 +134,7 @@ CZ_Z_COMPRESSION_BEST        EQUATE(9)   ! Best compression ratio
 CZ_ZIP_OVERWRITE_ASK        EQUATE(0)  ! Ask user before overwriting
 CZ_ZIP_OVERWRITE_FAIL       EQUATE(1)  ! Fail if file exists
 CZ_ZIP_OVERWRITE_SILENT     EQUATE(2)  ! Overwrite silently
-CZ_ZIP_OVERWRITE_APPEND     EQUATE(3)  ! Append to existing zip (not yet implemented)
+CZ_ZIP_OVERWRITE_APPEND     EQUATE(3)  ! Append to existing zip (created if it does not exist)
 
 !====================================
 ! Unzip Overwrite behaviour

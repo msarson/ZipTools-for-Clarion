@@ -250,6 +250,8 @@ i                           LONG
 FilesPerThread              LONG
 ErrorCount                  LONG
 zipFH                       LONG
+AppendMode                  LONG(CZ_ZIP_APPEND_STATUS_CREATE)
+FileHandle                  LONG
 td                          &ZipWorkerClass
 Workers                     QUEUE                    ! this call's workers; never shared with another call
 Ref                           &ZipWorkerClass
@@ -318,9 +320,9 @@ TotalFileSize               ULONG
     OF CZ_ZIP_OVERWRITE_SILENT   ! Overwrite silently
       Self.Trace('CreateZipFile: Overwrite=2 ? Overwriting silently') 
 
-    OF CZ_ZIP_OVERWRITE_APPEND   ! Append mode  left for later implementation
-      Self.Trace('CreateZipFile: Overwrite=3 (Append)  not implemented yet') 
-      ! TODO: implement append if needed
+    OF CZ_ZIP_OVERWRITE_APPEND   ! Add to the existing archive
+      Self.Trace('CreateZipFile: Overwrite=3 (Append) - adding to existing file')
+      AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     END
   END
 
@@ -328,7 +330,19 @@ TotalFileSize               ULONG
 
   ! Create the ZIP file
   
-  zipFH = SELF.ZipApi.zipOpen(FileToZip, CZ_ZIP_APPEND_STATUS_CREATE)
+  zipFH = SELF.ZipApi.zipOpen(FileToZip, AppendMode)
+  IF zipFH = 0 AND AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
+    ! The existing file has not been changed. Tell a file that cannot be opened
+    ! for writing (locked, read-only) from one that is not a valid zip.
+    FileHandle = SELF.ZipApi.CreateFile(FileToZip, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
+    IF FileHandle = CZ_INVALID_HANDLE_VALUE
+      Self.Errors.SetError('CreateZipFile: cannot open existing zip to append', CZ_ZIP_ERR_FILE_OPEN)
+    ELSE
+      SELF.ZipApi.CloseFile(FileHandle)
+      Self.Errors.SetError('CreateZipFile: existing file is not a valid zip', CZ_ZIP_BADZIPFILE)
+    END
+    RETURN 1
+  END
   IF zipFH <= 0
     Self.Errors.SetError('CreateZipFile: zipOpen failed', CZ_ZIP_ERR_CREATE)
     MESSAGE('Failed to create zip file: ' & Options.ZipName, 'Error')
