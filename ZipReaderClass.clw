@@ -159,13 +159,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
       END
 
     OF EVENT:Accepted
-      IF FIELD() = ?CancelButton AND ButtonShown
-        IF SELF.Owner &= NULL
-          SELF.CancelPressed = TRUE
-        ELSE
-          SELF.Owner.Cancel()
-        END
-      END
+      IF FIELD() = ?CancelButton THEN DO PressCancel.
 
     OF EVENT:Timer
       ! Work for a tenth of a second and then let the window handle its events. Windows
@@ -193,8 +187,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
       ProgramCloses = TRUE
 
     OF EVENT:CloseWindow
-      ! Esc also closes a window if there is no Cancel button. That must not stop the extraction
-      IF Working AND NOT ProgramCloses THEN CYCLE.
+      ! Alt+F4, Shift+Esc, or Esc without a Cancel button. Only the button allows to stop
+      IF Working AND NOT ProgramCloses
+        DO PressCancel
+        CYCLE
+      END
       Self.Trace('ExtractZipFile: Closing window event received')
       BREAK
     END
@@ -232,6 +229,16 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   Self.Trace('ExtractZipFile: End with return value ' & ReturnValue)
 
   RETURN ReturnValue
+
+! The user wants to stop. Has no effect if the Cancel button is not shown
+PressCancel ROUTINE
+  IF ButtonShown
+    IF SELF.Owner &= NULL
+      SELF.CancelPressed = TRUE
+    ELSE
+      SELF.Owner.Cancel()
+    END
+  END
 
 ! Ends the extraction before the last entry is complete
 StopExtracting ROUTINE

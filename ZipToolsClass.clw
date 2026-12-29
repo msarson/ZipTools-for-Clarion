@@ -540,8 +540,12 @@ RunWorkers ROUTINE
     OF EVENT:CloseDown
       ProgramCloses = TRUE
     OF EVENT:CloseWindow
-      ! Esc also closes a window if there is no Cancel button. The window stays until the zip is ready
-      IF NOT ProgramCloses THEN CYCLE.
+      ! Alt+F4, Shift+Esc, or Esc without a Cancel button. The window stays until the workers have
+      ! ended, and only the button allows to stop
+      IF NOT ProgramCloses
+        IF ButtonShown THEN SELF.Cancel().
+        CYCLE
+      END
     OF EVENT:OpenWindow
       ! Initialize progress bar once window is visible
       IF Options.ShowProgress
