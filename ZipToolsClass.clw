@@ -619,10 +619,10 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
   ! Always assign to the thread with the smallest current size
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
-    IF ERRORCODE() OR FileQueue.IsFolder = 1
+    IF ERRORCODE()
       CYCLE
     END
-    
+
     ! Find thread with smallest current size
     SmallestSize = 4294967295  ! ULONG max value
     BestThreadIdx = 1
@@ -646,10 +646,10 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
     END
     
     GET(FileQueue, i)
-    IF ERRORCODE() OR FileQueue.IsFolder = 1
+    IF ERRORCODE()
       CYCLE
     END
-    
+
     ! Add to thread's queue
     CLEAR(ThreadData.FileQueue)
     ThreadData.FileQueue.ZipFileName = FileQueue.ZipFileName
@@ -713,8 +713,7 @@ FileSizeHigh            ULONG
 czFileName              CSTRING(FILE:MaxFilePath+1)
 Err                     LONG
 FileUtility             ZipFileUtilitiesClass
-HasPassword             BYTE
-FileExt                 CSTRING(10)  ! For storing file extension
+FileExt                CSTRING(10)  ! For storing file extension
 
   CODE
   ThreadNum = ThreadNo + 0
@@ -757,32 +756,24 @@ FileExt                 CSTRING(10)  ! For storing file extension
       CYCLE
     END
     
-    IF ThreadContext.FileQueue.IsFolder = 1
-      CYCLE
-    END
-    
     UncSize = 0
     CompSize = 0
     Crc = 0
-    
+
     ThreadContext.Trace('CreateZipFile: Processing file ' & ThreadContext.FileQueue.ZipFileName)
-    
-    ! Calculate CRC and size for the file (same approach for both password and non-password)
-    HasPassword = CHOOSE(ThreadContext.Options.Password <> '',1,0)
-    
-    IF HasPassword
-      ThreadContext.Trace('CreateZipFile: Password mode - calculating CRC and size for ' & ThreadContext.FileQueue.ZipFileName)
-    ELSE
-      ThreadContext.Trace('CreateZipFile: Non-password mode - calculating CRC and size for ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
+
     czFileName = ThreadContext.FileQueue.ZipFileName
-    
-    ! Open the file just to get size
-    FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
-    IF FileHandle = CZ_INVALID_HANDLE_VALUE
-      Result = CZ_ZIP_ERR_FILE_OPEN
+
+    IF ThreadContext.FileQueue.IsFolder = 1
+      Result = 0                                   ! nothing to read: only a name ending in "/" is written
+      UseStoreMethod = TRUE
+      FileHandle = CZ_INVALID_HANDLE_VALUE
     ELSE
+      ! Open the file just to get size
+      FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
+      IF FileHandle = CZ_INVALID_HANDLE_VALUE THEN Result = CZ_ZIP_ERR_FILE_OPEN.
+    END
+    IF FileHandle <> CZ_INVALID_HANDLE_VALUE
       FileSize = ThreadContext.ZipApi.GetFileSize(FileHandle)
       IF FileSize = 4294967295
         Err = ThreadContext.ZipApi.GetLastError()      ! before CloseFile can change it
@@ -834,15 +825,24 @@ FileExt                 CSTRING(10)  ! For storing file extension
    zip_fileinfo.dosDate          = 0
    ! zip_fileinfo.flag is not used in this implementation
    zip_fileinfo.internal_fa      = 0
-   zip_fileinfo.external_fa      = 0
-   
+   zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)
+
    ! Relative path
-   FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
+   IF ThreadContext.FileQueue.IsFolder = 1
+     FullName = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.FileQueue.ZipFileName)
+   ELSE
+     FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
+   END
    ! Windows paths ignore case; the entry keeps the case of the file name
    IF BasePrefix <> '' AND UPPER(SUB(FullName, 1, LEN(BasePrefix))) = UPPER(BasePrefix)
      RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
    ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
-     RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
+     IF ThreadContext.FileQueue.IsFolder = 1       ! the last folder name; a drive root has none
+       RelativePath = CLIP(ThreadContext.StringUtils.GetFileNameOnly(SUB(FullName, 1, LEN(FullName) - 1)))
+       RelativePath = CHOOSE(RelativePath = '' OR INSTRING(':', RelativePath) > 0, '', RelativePath & '\')
+     ELSE
+       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
+     END
    ELSE
      RelativePath = FullName
    END
@@ -850,6 +850,7 @@ FileExt                 CSTRING(10)  ! For storing file extension
    LOOP WHILE SUB(RelativePath, 1, 1) = '\'
      RelativePath = SUB(RelativePath, 2, LEN(RelativePath) - 1)
    END
+   IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
 
    ! Validate buffer before writing
    IF ThreadContext.CompBuf &= NULL OR LEN(ThreadContext.CompBuf) = 0
@@ -875,7 +876,7 @@ FileExt                 CSTRING(10)  ! For storing file extension
    END
    
    ProcessedFiles += 1
-   ThreadContext.FilesDone += 1          ! shown by the caller's timer
+   IF ThreadContext.FileQueue.IsFolder = 0 THEN ThreadContext.FilesDone += 1.   ! shown by the caller's timer
  END  ! End of LOOP i = 1 TO RecordQueueCount
  
  ! Record thread end time and calculate elapsed time

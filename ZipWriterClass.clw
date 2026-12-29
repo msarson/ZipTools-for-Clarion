@@ -92,6 +92,8 @@ Strategy      LONG                   ! Added for compression parameters
   ! ambiguous; 'Password <> ''' yields a clean logical result. No CLIP needed -
   ! comparing a string to '' already ignores trailing blanks.
   HasPassword = CHOOSE(Self.Options.Password <> '', TRUE, FALSE)
+  ! A folder entry has no data to encrypt
+  IF SUB(ZipEntryName, LEN(ZipEntryName), 1) = '/' THEN HasPassword = FALSE.
 
   !===============================================================
   ! Original file path is no longer required since we're using the buffer directly
