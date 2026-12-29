@@ -10,9 +10,20 @@ A high-performance ZIP library for Clarion applications that provides simple int
 
 > **Important:** The ZipTools template requires cape01.tpw and cape02.tpw files to be installed. These are available with any Capesoft product - their free GUTS or REFLECTION addons include these files. See the [Installation and Usage](#installation-and-usage) section for details.
 
-## ⚠️ Breaking Changes in Version 1.2.0 ⚠️
+## ⚠️ Breaking Changes in Version 1.5.0 ⚠️
 
-Version 1.2.0 includes several breaking changes that require updates to your code:
+These are the changes most likely to affect your program. The [CHANGELOG](CHANGELOG.md) has the full list.
+
+- **Extracting follows the `Overwrite` option.** Before, existing files were always replaced. The default is now to ask, so a program that runs unattended must set `UZ_OVERWRITE_SILENT`, or it will wait for an answer
+- Extraction stops with an error at an entry with an unsafe name, such as `..\file.txt`, and a blank `OutputFolder` is an error
+- `IncludeBaseFolder=TRUE`, the default when selecting a folder, now puts that folder's name in the ZIP
+- When two files would get the same name in the ZIP, only the first is stored and the other gives an error
+- `GetZipContents` returns real Clarion dates and times, so remove any conversion your code does
+- Several error codes changed. Check any code that tests for a specific number
+
+## Breaking Changes in Version 1.2.0
+
+If you are updating from a version before 1.2.0, you also need these changes:
 
 - The main class has been renamed from `CZipClass` to `ZipToolsClass` for better naming consistency
 - Several type names have been updated for clarity and consistency (see [CHANGELOG](CHANGELOG.md) for details)
@@ -211,7 +222,7 @@ UnzipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 - `UZ_OVERWRITE_FAIL` (1): Keep existing files, extract the rest and return -1002
 - `UZ_OVERWRITE_SILENT` (2): Overwrite existing files without asking
 
-> **Changed after 1.4.0:** earlier versions ignored this option and always overwrote. Programs that run unattended must now set `UZ_OVERWRITE_SILENT`, or they will wait for an answer.
+> **Changed in 1.5.0:** earlier versions ignored this option and always overwrote. Programs that run unattended must now set `UZ_OVERWRITE_SILENT`, or they will wait for an answer.
 
 ### Listing a ZIP
 

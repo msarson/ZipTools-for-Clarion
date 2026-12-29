@@ -2,7 +2,7 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-29
 
 ### ⚠️ Breaking Changes ⚠️
 - **Extracting now follows the `Overwrite` option.** Before, existing files were always replaced, whatever the option said (#7).
