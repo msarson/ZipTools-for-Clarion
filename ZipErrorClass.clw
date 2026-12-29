@@ -106,6 +106,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_NAME           ; ErrorString = 'File name cannot be converted or is too long'
   OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
   OF CZ_ZIP_ERR_CANCELLED      ; ErrorString = 'Cancelled'
+  OF CZ_ZIP_ERR_NOT_FOUND      ; ErrorString = 'File not found in the ZIP'
 
   ! Legacy error codes
   OF CZ_InputFileError         ; ErrorString = 'Input file error'

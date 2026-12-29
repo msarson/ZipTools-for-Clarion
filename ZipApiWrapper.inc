@@ -143,6 +143,7 @@ IsCharStart             PROCEDURE(STRING AnyText, LONG Pos),BYTE
 FindText                PROCEDURE(STRING Find, STRING AnyText, LONG Start=1),LONG
 LastBackslash           PROCEDURE(STRING Path),LONG
 EndsInBackslash         PROCEDURE(STRING Path),BYTE
+NextChar                PROCEDURE(*CSTRING AnyText, LONG Pos),LONG
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC
 ODS                     PROCEDURE(*CSTRING lpOutputString)
 WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG

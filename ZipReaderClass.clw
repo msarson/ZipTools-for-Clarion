@@ -20,6 +20,11 @@ UZ_ERROR_FILE_EXISTS       EQUATE(80)
 UZ_REPLACE_IGNORE_MERGE    EQUATE(2)    ! ReplaceFile: go on if a permission cannot be copied
 UZ_ERROR_OLD_FILE_MOVED    EQUATE(1177) ! ReplaceFile: failed, old file has the backup name
 
+! What a pattern of ExtractFiles is compared with
+UZ_SCOPE_NAME              EQUATE(0)    ! The file name, in any folder
+UZ_SCOPE_PATH              EQUATE(1)    ! The whole path
+UZ_SCOPE_TOP               EQUATE(2)    ! The file name, only of files that are not in a folder
+
 !====================================================================
 
 !--------------------------------------------------------------------
@@ -47,6 +52,150 @@ ZipReaderClass.Destruct  PROCEDURE()
 !   0 on success, error code on failure
 !--------------------------------------------------------------------
 ZipReaderClass.ExtractZipFile PROCEDURE(*UnzipOptionsType Options)
+  CODE
+  RETURN SELF.ReadEntries(Options, FALSE)
+
+!--------------------------------------------------------------------
+! TestZipFile - Reads every entry and checks its size and CRC
+!
+! Nothing is written. It stops at the first damaged entry: ErrorFile is its name.
+! Only the data is checked: a name that extraction would refuse is not an error.
+!
+! Parameters:
+!   Options - Only ZipName, Password and ShowProgress are used
+!
+! Returns:
+!   0 if every entry is good, otherwise the error that extraction would give
+!--------------------------------------------------------------------
+ZipReaderClass.TestZipFile PROCEDURE(*UnzipOptionsType Options)
+  CODE
+  RETURN SELF.ReadEntries(Options, TRUE)
+
+!--------------------------------------------------------------------
+! ExtractFiles - Extracts the files that match a pattern
+!
+! Parameters:
+!   Options - As for ExtractZipFile
+!   Pattern - One or more patterns, separated by |. * stands for any text, slashes
+!             included, and ? for one character. Case does not matter, / and \ are the same.
+!             *.txt        compared with the file name, in any folder
+!             docs/*.txt   compared with the whole path
+!             /*.txt       only files that are not in a folder
+!             docs/        everything in the folder docs
+!
+! Returns:
+!   0 on success, error code on failure. CZ_ZIP_ERR_NOT_FOUND if a pattern matches
+!   nothing: the other files are extracted, and ErrorFile is the first such pattern
+!--------------------------------------------------------------------
+ZipReaderClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, STRING Pattern)
+Patterns          QUEUE(UnzipPatternQueueType)
+                  END
+PartStart         LONG(1)
+PartEnd           LONG,AUTO
+PartLen           LONG,AUTO
+FromTop           BYTE,AUTO
+IsFolder          BYTE,AUTO
+  CODE
+  SELF.ErrorFile = ''
+  LOOP WHILE PartStart <= LEN(Pattern)
+    PartEnd = SELF.ZipApi.FindText('|', Pattern, PartStart)
+    IF PartEnd = 0 THEN PartEnd = LEN(Pattern) + 1.
+    IF PartEnd > PartStart
+      PartLen = LEN(CLIP(Pattern[PartStart : PartEnd - 1]))    ! No file name can end in a space
+      IF PartLen > 0 THEN DO AddPattern.
+    END
+    PartStart = PartEnd + 1
+  END
+  IF RECORDS(Patterns) = 0
+    Self.Errors.SetError('ExtractFiles: The pattern is blank', CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN CZ_ZIP_ERR_INVALID_PARAMETER
+  END
+  RETURN SELF.ReadEntries(Options, FALSE, , Patterns)
+
+AddPattern ROUTINE
+  CLEAR(Patterns)
+  Patterns.Original = SUB(Pattern, PartStart, PartLen)
+  IF PartLen > FILE:MaxFilePath                                ! A shortened one would match other files
+    SELF.ErrorFile = Patterns.Original
+    Self.Errors.SetError('ExtractFiles: A pattern is too long', CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN CZ_ZIP_ERR_INVALID_PARAMETER
+  END
+  Patterns.Pattern = Patterns.Original
+  SELF.UseSlashes(Patterns.Pattern)
+  SELF.ZipApi.UpperCase(Patterns.Pattern)
+  IsFolder = CHOOSE(Patterns.Pattern[PartLen] = '/', TRUE, FALSE)
+  IF IsFolder THEN Patterns.Pattern = Patterns.Pattern & '*'.
+  FromTop = FALSE
+  LOOP WHILE Patterns.Pattern[1] = '/'
+    FromTop = TRUE
+    Patterns.Pattern = SUB(Patterns.Pattern, 2, LEN(Patterns.Pattern) - 1)
+  END
+  IF IsFolder OR INSTRING('/', Patterns.Pattern, 1, 1) > 0
+    Patterns.Scope = UZ_SCOPE_PATH
+  ELSE
+    Patterns.Scope = CHOOSE(FromTop = TRUE, UZ_SCOPE_TOP, UZ_SCOPE_NAME)
+  END
+  ADD(Patterns)
+
+!--------------------------------------------------------------------
+! ExtractFiles - Extracts the entries in a queue
+!
+! Parameters:
+!   Options - As for ExtractZipFile
+!   Files   - Records from GetZipContents. Only ZipFileName is used, and it must be
+!             exactly the name in the ZIP. A folder record is only the folder itself
+!             and not the files in it. The queue is not changed
+!
+! Returns:
+!   0 on success, error code on failure. CZ_ZIP_ERR_NOT_FOUND if a record is not in
+!   the ZIP: the other files are extracted, and ErrorFile is the first such name
+!--------------------------------------------------------------------
+ZipReaderClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files)
+Names             QUEUE(UnzipNameQueueType)
+                  END
+Saved             QUEUE(ZipQueueType)                          ! The record buffer of the caller
+                  END
+SavedPointer      LONG,AUTO
+i                 LONG,AUTO
+  CODE
+  SELF.ErrorFile = ''
+  IF RECORDS(Files) = 0
+    Self.Errors.SetError('ExtractFiles: The queue is empty', CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN CZ_ZIP_ERR_INVALID_PARAMETER
+  END
+  IF SELF.ZipApi.LoadLibs() <> LEVEL:Benign                    ! NameHash needs it
+    Self.Errors.SetError('ExtractFiles: DLL not available', CZ_ZIP_ERR_DLL)
+    RETURN CZ_ZIP_ERR_DLL
+  END
+  Saved = Files
+  SavedPointer = POINTER(Files)
+  LOOP i = 1 TO RECORDS(Files)
+    GET(Files, i)
+    CLEAR(Names)
+    Names.Name = Files.ZipFileName
+    Names.Hash = SELF.NameHash(Names.Name)
+    Names.Order = i
+    ADD(Names)
+  END
+  GET(Files, SavedPointer)
+  Files = Saved
+  SORT(Names, Names.Hash)                                      ! Makes finding a name fast, however many there are
+  RETURN SELF.ReadEntries(Options, FALSE, Names)
+
+!--------------------------------------------------------------------
+! ReadEntries - Reads the entries of a ZIP: the work of ExtractZipFile,
+! ExtractFiles and TestZipFile
+!
+! Parameters:
+!   Options  - Extraction options
+!   TestOnly - TRUE to read and check every entry without writing anything
+!   Names    - Only extract these entries, sorted by Hash
+!   Patterns - Only extract entries that match one of these
+!
+! Returns:
+!   0 on success, error code on failure
+!--------------------------------------------------------------------
+ZipReaderClass.ReadEntries PROCEDURE(*UnzipOptionsType Options, BYTE TestOnly, <*UnzipNameQueueType Names>, <*UnzipPatternQueueType Patterns>)
 unzFH             LONG
 FileBuffer        &STRING
 BufferSize        LONG(262144)        ! Default 256KB buffer size
@@ -56,7 +205,7 @@ FileHandle        LONG
 FileName          CSTRING(65536)
 FilePath          CSTRING(FILE:MaxFilePath*2)
 TempPath          CSTRING(FILE:MaxFilePath+1)
-TotalWritten      ULONG
+TotalRead         ULONG
 SizeUnknown       BYTE(FALSE)
 EntryCrc          ULONG
 FileComplete      BYTE(FALSE)
@@ -81,6 +230,18 @@ EntryOpen         BYTE(FALSE)         ! Halfway an entry: the temporary file is 
 ButtonShown       BYTE
 ProgramCloses     BYTE(FALSE)
 SliceStart        LONG
+ByName            BYTE                ! Extract the entries in Names
+ByPattern         BYTE                ! Extract the entries that match Patterns
+Counting          BYTE(FALSE)         ! Chosen entries are being counted, for the progress bar
+IsFolder          BYTE
+Chosen            BYTE
+EndReached        BYTE(FALSE)         ! Every entry was handled
+SeenError         LONG                ! The error code that SELF.ErrorFile belongs to
+KeptFile          CSTRING(FILE:MaxFilePath+1)  ! First existing file kept because of UZ_OVERWRITE_FAIL
+UnusableName      CSTRING(FILE:MaxFilePath+1)  ! First entry that no pattern can choose
+UnusableCount     LONG
+MissingOrder      LONG                ! Place of the first record that is not in the ZIP
+i                 LONG,AUTO
 Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(1)
                     PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                     BUTTON('Cancel'),AT(79,58,60,16),USE(?CancelButton),KEY(27),SKIP
@@ -92,10 +253,14 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   ! Reset any previous error state so success requires a new error to be set
   Self.Errors.SetError('',CZ_Z_OK)
   SELF.CancelPressed = FALSE
+  SELF.ErrorFile = ''
+  ByName = CHOOSE(NOT OMITTED(Names))
+  ByPattern = CHOOSE(NOT OMITTED(Patterns))
 
   FileBuffer &= NEW STRING(BufferSize)
 
   OPEN(Window)
+  IF TestOnly THEN Window{PROP:Text} = 'Testing Files'.
   ButtonShown = Self.UnzipOptions.ShowProgress
   IF ButtonShown AND NOT SELF.Owner &= NULL THEN ButtonShown = SELF.Owner.ShowCancelButton.
   IF NOT ButtonShown
@@ -116,7 +281,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
       FilePath = SELF.StringUtils.EnsureTrailingSlash(OutputDir)
       ! Work with the full path, so every entry can be checked against it
       Result = SELF.ZipApi.GetFullPathName(FilePath, OutputDir)
-      IF FilePath = '' OR Result = 0 OR Result >= SIZE(OutputDir)
+      IF NOT TestOnly AND (FilePath = '' OR Result = 0 OR Result >= SIZE(OutputDir))
         Self.Errors.SetError('ExtractZipFile: Output folder is blank or not valid [' & FilePath & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
         ClosingWindow = 1
         POST(EVENT:CloseWindow)
@@ -130,7 +295,9 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
         ClosingWindow = 1
         POST(EVENT:CloseWindow)
       ELSE
-        IF Self.UnzipOptions.ShowProgress
+        IF Self.UnzipOptions.ShowProgress AND (ByName OR ByPattern)
+          Counting = TRUE                  ! Takes longer, so it is done on the timer events too
+        ELSIF Self.UnzipOptions.ShowProgress
           Result = SELF.ZipApi.unzGoToFirstFile(unzFH)
           LOOP WHILE Result = CZ_Z_OK AND NOT SELF.Stopping()
             TotalFiles += 1
@@ -148,6 +315,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
           Working = TRUE
         ELSIF Result = CZ_END_OF_LIST
           SELF.Trace('ExtractZipFile: ZIP contains no files (END_OF_LIST)')
+          EndReached = TRUE
           ClosingWindow = 1
           POST(EVENT:CloseWindow)
         ELSE
@@ -169,6 +337,8 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
         LOOP
           IF SELF.Stopping()
             DO StopExtracting
+          ELSIF Counting
+            DO CountEntry
           ELSIF EntryOpen
             DO ExtractPiece
           ELSE
@@ -199,9 +369,21 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   ! ACCEPT can also end early, for example when the application is closing
   IF Working THEN DO StopExtracting.
 
+  ! Without this a test that never ran would call the ZIP good
+  IF (TestOnly OR ByName OR ByPattern) AND NOT EndReached AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
+    Self.Errors.SetError('ExtractZipFile: The window closed before the end', CZ_ZIP_ERR_CANCELLED)
+  END
+
+  ! Report what was asked for and is not in the ZIP, unless something worse happened
+  IF Self.Errors.GetErrorCode() = CZ_ZIP_OK
+    IF ByName THEN DO CheckNames.
+    IF ByPattern THEN DO CheckPatterns.
+  END
+
   ! Report files that were not replaced, unless something worse happened
   IF RefusedCount > 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Errors.SetError('ExtractZipFile: ' & RefusedCount & ' existing file(s) not replaced', CZ_ZIP_ERR_FILE_EXISTS)
+    SELF.ErrorFile = KeptFile
   END
 
   ! Prepare return value
@@ -246,16 +428,62 @@ StopExtracting ROUTINE
     DO EndEntry
   END
   Self.Errors.SetError('ExtractZipFile: Cancelled', CZ_ZIP_ERR_CANCELLED)
+  SELF.ErrorFile = ''
   Working = FALSE
   ClosingWindow = 1
   POST(EVENT:CloseWindow)
 
-! Handles the current entry. A file is only opened here: ExtractPiece does the rest
-StartEntry ROUTINE
-  CurrentFile += 1
+! Reads the name of the current entry, and decides whether the entry is wanted
+LookAtEntry ROUTINE
   CLEAR(FileInfo)
   Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
-  IF Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME
+  IsFolder = CHOOSE(SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, TRUE, FALSE)
+  Chosen = TRUE
+  IF ByName OR ByPattern
+    IF Result = CZ_ZIP_ERR_NAME
+      Chosen = FALSE                         ! The name is only for display
+    ELSIF Result = CZ_Z_OK AND ByName
+      Chosen = SELF.IsChosenName(Names, FileName)
+    ELSIF Result = CZ_Z_OK
+      Chosen = SELF.IsChosenPattern(Patterns, FileName, IsFolder)
+    END
+  END
+
+! Counts the current entry if it is wanted. After the last one the real work starts
+CountEntry ROUTINE
+  DO LookAtEntry
+  IF Chosen THEN TotalFiles += 1.
+  IF SELF.ZipApi.unzGoToNextFile(unzFH) = CZ_Z_OK THEN EXIT.   ! An error is reported by NextEntry later
+  Counting = FALSE
+  ?PROGRESS1{PROP:RangeLow}  = 0
+  ?PROGRESS1{PROP:RangeHigh} = TotalFiles
+  ?PROGRESS1{PROP:Progress}  = 0
+  DISPLAY(?PROGRESS1)
+  Result = SELF.ZipApi.unzGoToFirstFile(unzFH)
+  IF Result <> CZ_Z_OK
+    Self.Errors.SetError('ExtractZipFile: unzGoToFirstFile', Result)
+    Working = FALSE
+    ClosingWindow = 1
+    POST(EVENT:CloseWindow)
+  END
+
+! Handles the current entry. A file is only opened here: ExtractPiece does the rest
+StartEntry ROUTINE
+  DO LookAtEntry
+  IF NOT Chosen
+    IF Result = CZ_ZIP_ERR_NAME
+      UnusableCount += 1
+      IF UnusableCount = 1 THEN UnusableName = FileName.
+    END
+    DO NextEntry
+    EXIT
+  END
+  CurrentFile += 1
+  IF TestOnly AND (Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME)
+    ! Extraction ignores what is in a folder entry, so without data there is nothing to check
+    IF NOT IsFolder OR FileInfo.uncompressed_size > 0 THEN DO OpenEntry.
+    IF EntryOpen THEN EXIT.
+  ELSIF Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME
     IF Result = CZ_ZIP_ERR_NAME
       Self.Errors.SetError('ExtractZipFile: Entry name cannot be used on this PC [' & CLIP(FileName) & ']', CZ_ZIP_ERR_NAME)
       ClosingWindow = 1
@@ -267,7 +495,7 @@ StartEntry ROUTINE
     ELSIF FileName
       Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
 
-      IF SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
+      IF IsFolder
         Self.Trace('ExtractZipFile: Creating directory [' & CLIP(FilePath) & ']')
         IF NOT FileUtility.CreateDirectoriesFromPath(FilePath)
           Self.Errors.SetError('ExtractZipFile: Failed to create directory [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_EXTRACT)
@@ -276,6 +504,7 @@ StartEntry ROUTINE
         END
       ELSIF SELF.KeepExistingFile(FilePath, Written, MoveFlags, RefusedCount, Cancelled)
         Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
+        IF RefusedCount = 1 AND KeptFile = '' THEN KeptFile = FileName.
         IF Cancelled
           Self.Errors.SetError('ExtractZipFile: Cancelled by the user', CZ_ZIP_ERR_FILE_EXISTS2)
           ClosingWindow = 1
@@ -291,48 +520,8 @@ StartEntry ROUTINE
           END
         END
 
-        ! Handle encrypted files
-        IF BAND(FileInfo.flag,1) <> 0
-          ! Explicit empty-string test - clearer than '~Password' and
-          ! consistent with the rest of the code. No CLIP needed -
-          ! comparing a string to '' already ignores trailing blanks.
-          IF Self.UnzipOptions.Password = ''
-            Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
-            Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
-            ClosingWindow = 1
-            POST(EVENT:CloseWindow)
-          ELSE
-            LocalPassword = CLIP(Self.UnzipOptions.Password)
-            Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
-            SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFilePassword = ' & Result)
-          END
-        ELSE
-          Result = SELF.ZipApi.unzOpenCurrentFile(unzFH)
-          SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFile = ' & Result)
-        END
-
-        IF Result = CZ_Z_OK
-          ! Write to a temporary file, so an existing file is only replaced
-          ! once the entry has been read and verified completely
-          FileComplete = FALSE
-          TotalWritten = 0
-          EntryCrc = 0
-          ! FFFFFFFFh means the real size is stored elsewhere (Zip64). In decimal,
-          ! because a ULONG is never equal to 0FFFFFFFFh in Clarion
-          SizeUnknown = CHOOSE(FileInfo.uncompressed_size = 4294967295, TRUE, FALSE)
-          FileHandle = SELF.CreateTempFile(FilePath, TempPath)
-          IF FileHandle <> CZ_INVALID_HANDLE_VALUE
-            Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
-            EntryOpen = TRUE
-            EXIT                                     ! ExtractPiece goes on from here
-          END
-          Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
-          DO EndEntry
-        ELSE
-          Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
-          ClosingWindow = 1
-          POST(EVENT:CloseWindow)
-        END
+        DO OpenEntry
+        IF EntryOpen THEN EXIT.                      ! ExtractPiece goes on from here
       END
     END
   ELSE
@@ -342,12 +531,61 @@ StartEntry ROUTINE
   END
   DO NextEntry
 
-! Extracts the next part of the open entry, and goes to the next entry after the last part
+! Opens the current entry and its temporary file. EntryOpen tells if that worked
+OpenEntry ROUTINE
+  ! Handle encrypted files
+  IF BAND(FileInfo.flag,1) <> 0
+    ! Explicit empty-string test - clearer than '~Password' and
+    ! consistent with the rest of the code. No CLIP needed -
+    ! comparing a string to '' already ignores trailing blanks.
+    IF Self.UnzipOptions.Password = ''
+      Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+      Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
+      ClosingWindow = 1
+      POST(EVENT:CloseWindow)
+    ELSE
+      LocalPassword = CLIP(Self.UnzipOptions.Password)
+      Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
+      SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFilePassword = ' & Result)
+    END
+  ELSE
+    Result = SELF.ZipApi.unzOpenCurrentFile(unzFH)
+    SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFile = ' & Result)
+  END
+
+  IF Result = CZ_Z_OK
+    FileComplete = FALSE
+    TotalRead = 0
+    EntryCrc = 0
+    ! FFFFFFFFh means the real size is stored elsewhere (Zip64). In decimal,
+    ! because a ULONG is never equal to 0FFFFFFFFh in Clarion
+    SizeUnknown = CHOOSE(FileInfo.uncompressed_size = 4294967295, TRUE, FALSE)
+    IF TestOnly
+      EntryOpen = TRUE
+      EXIT
+    END
+    ! Write to a temporary file, so an existing file is only replaced
+    ! once the entry has been read and verified completely
+    FileHandle = SELF.CreateTempFile(FilePath, TempPath)
+    IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+      Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
+      EntryOpen = TRUE
+      EXIT
+    END
+    Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+    DO EndEntry
+  ELSE
+    Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
+    ClosingWindow = 1
+    POST(EVENT:CloseWindow)
+  END
+
+! Reads the next part of the open entry, and goes to the next entry after the last part
 ExtractPiece ROUTINE
   BytesRead = SELF.ZipApi.unzReadCurrentFile(unzFH, FileBuffer, SIZE(FileBuffer))
   IF BytesRead > 0
-    IF SELF.ZipApi.WriteFile(FileHandle, FileBuffer, BytesRead, BytesWritten) AND BytesWritten = BytesRead
-      TotalWritten += BytesWritten
+    IF TestOnly OR (SELF.ZipApi.WriteFile(FileHandle, FileBuffer, BytesRead, BytesWritten) AND BytesWritten = BytesRead)
+      TotalRead += BytesRead
       IF SizeUnknown THEN EntryCrc = SELF.ZipApi.crc32(EntryCrc, FileBuffer, BytesRead).
       EXIT
     END
@@ -356,7 +594,7 @@ ExtractPiece ROUTINE
   ELSIF BytesRead < 0
     Self.Errors.SetError('ExtractZipFile: Read error = ' & BytesRead, CZ_ZIP_ERR_FILE_READ)
     ClosingWindow = 1
-  ELSIF (NOT SizeUnknown AND TotalWritten = FileInfo.uncompressed_size) OR (SizeUnknown AND EntryCrc = FileInfo.crc)
+  ELSIF (NOT SizeUnknown AND TotalRead = FileInfo.uncompressed_size) OR (SizeUnknown AND EntryCrc = FileInfo.crc)
     ! The DLL checks the CRC only after reading the whole stated size, so
     ! without a known size it has to be checked here
     FileComplete = TRUE
@@ -368,7 +606,7 @@ ExtractPiece ROUTINE
 
 ! Closes the open entry. A complete file gets its real name, otherwise nothing is left of it
 EndEntry ROUTINE
-  IF EntryOpen
+  IF EntryOpen AND NOT TestOnly
     IF FileComplete AND NOT SELF.ZipApi.SetFileDosTime(FileHandle, FileInfo.dosDate)
       Self.Trace('ExtractZipFile: No valid date stored for [' & CLIP(FileName) & ']')
     END
@@ -376,8 +614,8 @@ EndEntry ROUTINE
       Self.Errors.SetError('ExtractZipFile: Failed to close output file [' & CLIP(TempPath) & ']', CZ_ZIP_ERR_FILE_WRITE)
       FileComplete = FALSE
     END
-    EntryOpen = FALSE
   END
+  EntryOpen = FALSE
 
   Result = SELF.ZipApi.unzCloseCurrentFile(unzFH)
   IF Result <> CZ_Z_OK
@@ -402,17 +640,188 @@ EndEntry ROUTINE
 
 ! Goes to the next entry, or ends the extraction after the last one or an error
 NextEntry ROUTINE
+  IF Self.Errors.GetErrorCode() <> SeenError
+    SeenError = Self.Errors.GetErrorCode()
+    SELF.ErrorFile = FileName
+  END
+  IF TestOnly AND SeenError <> CZ_ZIP_OK             ! The first damaged entry ends the test
+    Working = FALSE
+    ClosingWindow = 1
+    POST(EVENT:CloseWindow)
+    EXIT
+  END
   Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   SELF.Trace('ExtractZipFile: unzGoToNextFile returned ' & Result)
   IF Result = CZ_Z_OK AND NOT ClosingWindow THEN EXIT.
   IF Result = CZ_END_OF_LIST
     SELF.Trace('ExtractZipFile: Reached end of file list')
+    EndReached = TRUE
   ELSIF Result <> CZ_Z_OK
     Self.Errors.SetError('ExtractZipFile: Error from unzGoToNextFile',Result)
+    SELF.ErrorFile = ''                              ! The list of files is damaged, not this entry
   END
   Working = FALSE
   ClosingWindow = 1
   POST(EVENT:CloseWindow)
+
+! Sets the error for the first record of the caller's queue that is not in the ZIP
+CheckNames ROUTINE
+  LOOP i = 1 TO RECORDS(Names)
+    GET(Names, i)
+    IF NOT Names.Found AND (MissingOrder = 0 OR Names.Order < MissingOrder)
+      MissingOrder = Names.Order
+      SELF.ErrorFile = Names.Name
+    END
+  END
+  IF MissingOrder > 0
+    Self.Errors.SetError('ExtractFiles: Not in the ZIP [' & SELF.ErrorFile & ']', CZ_ZIP_ERR_NOT_FOUND)
+  END
+
+! Sets the error for the first pattern that matched nothing, or for names that no pattern can choose
+CheckPatterns ROUTINE
+  LOOP i = 1 TO RECORDS(Patterns)
+    GET(Patterns, i)
+    IF Patterns.Found THEN CYCLE.
+    Self.Errors.SetError('ExtractFiles: No match for [' & Patterns.Original & ']', CZ_ZIP_ERR_NOT_FOUND)
+    SELF.ErrorFile = Patterns.Original
+    EXIT
+  END
+  IF UnusableCount > 0
+    Self.Errors.SetError('ExtractFiles: ' & UnusableCount & ' name(s) cannot be used on this PC', CZ_ZIP_ERR_NAME)
+    SELF.ErrorFile = UnusableName
+  END
+
+! CRC of an entry name, for finding it in a queue
+ZipReaderClass.NameHash PROCEDURE(*CSTRING EntryName)
+Buffer            STRING(FILE:MaxFilePath),AUTO
+  CODE
+  Buffer = EntryName
+  RETURN SELF.ZipApi.crc32(0, Buffer, LEN(EntryName))
+
+! Tells if an entry is in the queue of ExtractFiles, and marks its records as found. The queue is searched by
+! position: with 60000 records the first GET with a key took seconds, and during that nothing could be cancelled
+ZipReaderClass.IsChosenName PROCEDURE(*UnzipNameQueueType Names, *CSTRING EntryName)
+Hash              ULONG,AUTO
+First             LONG(1)
+Last              LONG,AUTO
+Middle            LONG,AUTO
+Chosen            BYTE(FALSE)
+i                 LONG,AUTO
+  CODE
+  IF LEN(EntryName) = 0 OR LEN(EntryName) > FILE:MaxFilePath THEN RETURN FALSE.   ! Does not fit in a record
+  Hash = SELF.NameHash(EntryName)
+  Last = RECORDS(Names) + 1
+  LOOP WHILE First < Last                                      ! Ends at the first record with this hash
+    Middle = INT((First + Last) / 2)
+    GET(Names, Middle)
+    IF Names.Hash < Hash
+      First = Middle + 1
+    ELSE
+      Last = Middle
+    END
+  END
+  LOOP i = First TO RECORDS(Names)
+    GET(Names, i)
+    IF Names.Hash <> Hash THEN BREAK.
+    ! Compare the length too, because spaces at the end do not count in a comparison
+    IF LEN(Names.Name) <> LEN(EntryName) OR Names.Name <> EntryName THEN CYCLE.
+    IF Names.Found THEN RETURN TRUE.                           ! Then all of them are marked
+    Names.Found = TRUE
+    PUT(Names)
+    Chosen = TRUE
+  END
+  RETURN Chosen
+
+! Tells if an entry matches a pattern of ExtractFiles, and marks every pattern it matches as found
+ZipReaderClass.IsChosenPattern PROCEDURE(*UnzipPatternQueueType Patterns, *CSTRING EntryName, BYTE IsFolder)
+FullName          CSTRING(65537),AUTO
+FirstChar         LONG(1)             ! After leading slashes: extraction drops those too
+NameStart         LONG,AUTO           ! Of the last part: the file name
+Matches           BYTE,AUTO
+Chosen            BYTE(FALSE)
+i                 LONG,AUTO
+  CODE
+  FullName = EntryName
+  SELF.UseSlashes(FullName)
+  SELF.ZipApi.UpperCase(FullName)
+  LOOP WHILE FullName[FirstChar] = '/'
+    FirstChar += 1
+  END
+  IF FirstChar > LEN(FullName) THEN RETURN FALSE.              ! Nothing to extract
+  ! A folder can also be marked by its attribute. With a slash its last part is always blank, so only * matches that
+  IF IsFolder AND FullName[LEN(FullName)] <> '/' THEN FullName = FullName & '/'.
+  LOOP NameStart = LEN(FullName) + 1 TO FirstChar + 1 BY -1
+    IF FullName[NameStart - 1] = '/' THEN BREAK.
+  END
+  LOOP i = 1 TO RECORDS(Patterns)
+    GET(Patterns, i)
+    IF Chosen AND Patterns.Found THEN CYCLE.
+    CASE Patterns.Scope
+    OF UZ_SCOPE_PATH
+      Matches = SELF.MatchesPattern(FullName, FirstChar, Patterns.Pattern)
+    OF UZ_SCOPE_TOP
+      Matches = CHOOSE(NameStart = FirstChar AND SELF.MatchesPattern(FullName, NameStart, Patterns.Pattern), TRUE, FALSE)
+    ELSE
+      Matches = SELF.MatchesPattern(FullName, NameStart, Patterns.Pattern)
+    END
+    IF NOT Matches THEN CYCLE.
+    Chosen = TRUE
+    IF NOT Patterns.Found
+      Patterns.Found = TRUE
+      PUT(Patterns)
+    END
+  END
+  RETURN Chosen
+
+! Compares a name, from position Start on, with a pattern with * and ?. Both must have the same case
+ZipReaderClass.MatchesPattern PROCEDURE(*CSTRING AnyName, LONG Start, *CSTRING Pattern)
+NameLen           LONG,AUTO
+PatternLen        LONG,AUTO
+NamePos           LONG,AUTO
+PatternPos        LONG(1)
+StarPos           LONG(0)             ! The last * in the pattern
+StarEnd           LONG(0)             ! Where the text that this * stands for ends
+  CODE
+  NameLen = LEN(AnyName)
+  PatternLen = LEN(Pattern)
+  NamePos = Start
+  LOOP WHILE NamePos <= NameLen
+    IF PatternPos <= PatternLen
+      IF Pattern[PatternPos] = '*'
+        StarPos = PatternPos
+        StarEnd = NamePos
+        PatternPos += 1
+        CYCLE
+      ELSIF Pattern[PatternPos] = '?'
+        NamePos = SELF.ZipApi.NextChar(AnyName, NamePos)
+        PatternPos += 1
+        CYCLE
+      ELSIF VAL(Pattern[PatternPos]) = VAL(AnyName[NamePos])
+        NamePos += 1
+        PatternPos += 1
+        CYCLE
+      END
+    END
+    IF StarPos = 0 THEN RETURN FALSE.
+    StarEnd = SELF.ZipApi.NextChar(AnyName, StarEnd)           ! Let the * stand for one more character
+    NamePos = StarEnd
+    PatternPos = StarPos + 1
+  END
+  LOOP WHILE PatternPos <= PatternLen AND Pattern[PatternPos] = '*'
+    PatternPos += 1
+  END
+  RETURN CHOOSE(PatternPos > PatternLen, TRUE, FALSE)
+
+! Turns every backslash into a slash, which is never the second byte of a character
+ZipReaderClass.UseSlashes PROCEDURE(*CSTRING AnyName)
+NameLen           LONG,AUTO
+i                 LONG(1)
+  CODE
+  NameLen = LEN(AnyName)
+  LOOP WHILE i <= NameLen
+    IF AnyName[i] = '\' THEN AnyName[i] = '/'.
+    i = SELF.ZipApi.NextChar(AnyName, i)
+  END
 
 ! TRUE if the extraction is cancelled
 ZipReaderClass.Stopping PROCEDURE()

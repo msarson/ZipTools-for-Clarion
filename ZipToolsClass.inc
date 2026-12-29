@@ -38,7 +38,7 @@ UnzipOptions    LIKE(UnzipOptionsType)
 ! Public properties
 
 Comment         CSTRING(1001)             ! Comment for the ZIP file, used when Options.Comment is blank
-ErrorFile       CSTRING(FILE:MaxFilePath+1)  ! After CreateZipFile: the file the error code is about, blank if none
+ErrorFile       CSTRING(FILE:MaxFilePath+1)  ! After CreateZipFile, TestZipFile and ExtractFiles: the file the error code is about, blank if none
 
 BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder for names in the ZIP, for queue records that have none
 
@@ -89,13 +89,20 @@ Trace           PROCEDURE(STRING Message)
 ! ExtractZipFile returns 0 or an error code; CreateZipFile returns the number of errors
 ExtractZipFile  PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL
 CreateZipFile   PROCEDURE(*ZipQueueType FileQueue, *ZipOptionsType Options),LONG,VIRTUAL
-! Stops the running CreateZipFile or ExtractZipFile of this object. Can be called from any thread
+! Extracts only the files that match a pattern, such as '*.txt|docs/', or that are in a queue from GetZipContents
+ExtractFiles    PROCEDURE(*UnzipOptionsType Options, STRING Pattern),LONG,VIRTUAL
+ExtractFiles    PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files),LONG,VIRTUAL
+! Reads every entry and checks its size and CRC, without writing anything. Returns 0 if the ZIP is good
+TestZipFile     PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL
+! Stops the running CreateZipFile, ExtractZipFile, ExtractFiles or TestZipFile of this object. Can be called from any thread
 Cancel          PROCEDURE()
 ! Asked about 10 times a second while one of those runs, on the thread that called it.
 ! Override it to cancel from there: return TRUE to stop. The default: was Cancel called?
 IsCancelled     PROCEDURE(),BYTE,VIRTUAL
 ! For the library itself: calls IsCancelled when it is time to, and tells if the operation must stop
 CheckCancel     PROCEDURE(),BYTE,PROC
+StartReading    PROCEDURE(*UnzipOptionsType Options),PRIVATE
+EndReading      PROCEDURE(STRING Method, LONG Result),LONG,PRIVATE
 Reset           PROCEDURE()
               END
 

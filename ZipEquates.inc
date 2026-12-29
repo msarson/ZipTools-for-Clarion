@@ -133,6 +133,7 @@ CZ_ZIP_ERR_TOO_LARGE           EQUATE(-212)   ! Size does not fit in the return 
 CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll cannot be used, or a function is in neither zlib DLL
 CZ_ZIP_ERR_NAME                EQUATE(-214)   ! File name cannot be converted between code pages, or is too long
 CZ_ZIP_ERR_CANCELLED           EQUATE(-215)   ! Stopped by the Cancel button, Esc or ZipToolsClass.Cancel
+CZ_ZIP_ERR_NOT_FOUND           EQUATE(-216)   ! A file or pattern given to ExtractFiles is not in the ZIP
 
 !*************************************************************************
 ! Thread Notification Codes

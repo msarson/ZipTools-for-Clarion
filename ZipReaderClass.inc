@@ -20,6 +20,22 @@ UnzipWrittenQueueType QUEUE,TYPE
 FileKey                 CSTRING(FILE:MaxFilePath+1)    ! Full path in upper case
                       END
 
+! Files to extract, for ExtractFiles with a queue
+UnzipNameQueueType    QUEUE,TYPE
+Hash                    ULONG                          ! CRC of the name. The queue is sorted by this
+Name                    CSTRING(FILE:MaxFilePath+1)
+Order                   LONG                           ! Place in the queue of the caller
+Found                   BYTE
+                      END
+
+! Files to extract, for ExtractFiles with a pattern
+UnzipPatternQueueType QUEUE,TYPE
+Pattern                 CSTRING(FILE:MaxFilePath+2)    ! In upper case, with / and without a leading slash
+Scope                   BYTE                           ! What it is compared with: one of the UZ_SCOPE equates
+Original                CSTRING(FILE:MaxFilePath+1)    ! As the caller wrote it
+Found                   BYTE
+                      END
+
 !*************************************************************************
 ! ZipReaderClass - Class for ZIP reading and extraction operations
 !*************************************************************************
@@ -28,7 +44,8 @@ ZipApi           &ZipAPIWrapper  ! Reference to the ZIP API wrapper
 Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
 UnzipOptions     LIKE(UnzipOptionsType)
-Owner            &ZipToolsClass  ! For the library itself: set while ZipToolsClass.ExtractZipFile runs, is asked whether to stop
+Owner            &ZipToolsClass  ! For the library itself: set while ZipToolsClass extracts or tests, is asked whether to stop
+ErrorFile        CSTRING(FILE:MaxFilePath+1)  ! After TestZipFile and ExtractFiles: the entry or pattern the error code is about, blank if none
 MovedOldFile     CSTRING(FILE:MaxFilePath+1)  ! For the library itself: set by MoveIntoPlace if the old file is left under this name
 CancelPressed    BYTE,PRIVATE    ! The Cancel button was pressed; only used without Owner
 
@@ -40,6 +57,10 @@ Destruct         PROCEDURE()
 ! Extraction operations
 ExtractZipFile   PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL  ! Extract all files from a ZIP
 
+ExtractFiles     PROCEDURE(*UnzipOptionsType Options, STRING Pattern),LONG         ! Extract the files that match
+ExtractFiles     PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files),LONG    ! Extract these entries of GetZipContents
+TestZipFile      PROCEDURE(*UnzipOptionsType Options),LONG           ! Read and check every entry, write nothing
+
 ! ZIP information methods
 GetZipContents   PROCEDURE(*STRING ZipFileName, *ZipQueueType ContentsQueue),BOOL,VIRTUAL  ! Get list of files in ZIP
 GetZipFileCount  PROCEDURE(*STRING ZipFileName),LONG  ! Get number of files in ZIP
@@ -47,6 +68,12 @@ GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed s
 GetZipTotalBytes PROCEDURE(*STRING ZipFileName),REAL  ! Get total uncompressed size of ZIP contents, any size
 
 ! Extraction helpers
+ReadEntries      PROCEDURE(*UnzipOptionsType Options, BYTE TestOnly, <*UnzipNameQueueType Names>, <*UnzipPatternQueueType Patterns>),LONG,PRIVATE
+NameHash         PROCEDURE(*CSTRING EntryName),ULONG,PRIVATE
+IsChosenName     PROCEDURE(*UnzipNameQueueType Names, *CSTRING EntryName),BYTE,PRIVATE
+IsChosenPattern  PROCEDURE(*UnzipPatternQueueType Patterns, *CSTRING EntryName, BYTE IsFolder),BYTE,PRIVATE
+MatchesPattern   PROCEDURE(*CSTRING AnyName, LONG Start, *CSTRING Pattern),BYTE,PRIVATE
+UseSlashes       PROCEDURE(*CSTRING AnyName),PRIVATE
 OpenErrorCode    PROCEDURE(),LONG,PRIVATE
 GetEntryInfo     PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING EntryName),LONG,PRIVATE
 EndsInSlash      PROCEDURE(*CSTRING EntryName),BYTE,PRIVATE
