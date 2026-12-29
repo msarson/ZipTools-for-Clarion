@@ -15,7 +15,7 @@
     INCLUDE('ZipErrorClass.inc'),ONCE
     INCLUDE('ZipStringUtilsClass.inc'),ONCE
 
-! Files written by the current ExtractZipFile call
+! Files written by the current ExtractZipFile or ExtractFiles call
 UnzipWrittenQueueType QUEUE,TYPE
 FileKey                 CSTRING(FILE:MaxFilePath+1)    ! Full path in upper case
                       END
