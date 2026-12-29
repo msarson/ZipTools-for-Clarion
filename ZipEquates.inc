@@ -104,6 +104,9 @@ CZ_ZIP_ERR_ADD_FILE2           EQUATE(-208)   ! Error adding file to zip
 CZ_ZIP_ERR_INVALID_PARAMETER   EQUATE(-209)   ! Invalid parameter
 CZ_ZIP_ERR_FILE_EXISTS2        EQUATE(-210)   ! File exists and user chose not to overwrite
 CZ_ZIP_ERR_INTERNAL            EQUATE(-211)   ! Internal error in compression process
+CZ_ZIP_ERR_TOO_LARGE           EQUATE(-212)   ! Size does not fit in the return value
+CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll cannot be used, or a function is in neither zlib DLL
+CZ_ZIP_ERR_NAME                EQUATE(-214)   ! File name cannot be converted between code pages, or is too long
 
 !*************************************************************************
 ! Thread Notification Codes
@@ -146,6 +149,14 @@ UZ_OVERWRITE_FAIL        EQUATE(1)  ! Keep existing files, extract the rest, ret
 UZ_OVERWRITE_SILENT      EQUATE(2)  ! Overwrite existing files without asking
 
 CZ_END_OF_LIST  EQUATE(-100)
+
+!====================================
+! Code pages of entry names
+!====================================
+CZ_CP_ACP                EQUATE(0)      ! Windows code page of this PC
+CZ_CP_OEM                EQUATE(1)      ! OEM code page of this PC
+CZ_CP_UTF8               EQUATE(65001)
+CZ_ZIP_FLAG_UTF8         EQUATE(800h)   ! General purpose bit 11: name and comment are UTF-8
 
 CZ_NULL       EQUATE(0)
 CZ_TRACEON    EQUATE(0)  ! Set to 1 to send trace messages to OutputDebugString

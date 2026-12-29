@@ -21,16 +21,20 @@
               cz_zipOpenNewFileInZip(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip2(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, ULONG size_extrafield_local, LONG lpextrafield_global, ULONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipOpenNewFileInZip3(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextralield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_zipOpenNewFileInZip4(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting, ULONG versionMadeBy, ULONG flagBase),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_zipOpenNewFileInZip4_64(LONG zipFile, LONG lpfilename, LONG zipfi, LONG lpextrafield_local, LONG size_extrafield_local, LONG lpextrafield_global, LONG size_extrafield_global, LONG lpcomment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, LONG lppassword, ULONG crcForCrypting, ULONG versionMadeBy, ULONG flagBase, LONG zip64),LONG,PASCAL,RAW,DLL(_fp_)
 
 !================================================================
 ! UNZIP API
 !================================================================
               cz_unzOpen(CONST *CSTRING ZipFileName),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzClose(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
+              cz_unzGetGlobalInfo(LONG unzFile, LONG pglobal_info),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzGoToFirstFile(LONG unzFile),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzGoToNextFile(LONG unzFile),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzOpenCurrentFilePassword(LONG unzFile, LONG password),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_unzGetCurrentFileInfo(LONG unzFile, LONG pfile_info, LONG filename, ULONG filenameBufferSize, LONG extraField, ULONG extraFieldBufferSize, LONG comment, ULONG commentBufferSize),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_unzGetCurrentFileInfo64(LONG unzFile, LONG pfile_info, LONG filename, ULONG filenameBufferSize, LONG extraField, ULONG extraFieldBufferSize, LONG comment, ULONG commentBufferSize),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzOpenCurrentFile(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_unzReadCurrentFile(LONG unzFile, *STRING buf, ULONG len),LONG,PASCAL,RAW,DLL(_fp_)
               cz_unzCloseCurrentFile(LONG unzFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
@@ -42,6 +46,7 @@
               cz_deflate(LONG strm, LONG flush),LONG,PASCAL,RAW,DLL(_fp_)
               cz_deflateEnd(LONG strm),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_crc32(ULONG crc, LONG buf, ULONG len),ULONG,PASCAL,RAW,DLL(_fp_)
+              cz_NormalizeString(LONG NormForm, LONG lpSrcString, LONG cwSrcLength, LONG lpDstString, LONG cwDstLength),LONG,PASCAL,RAW,DLL(_fp_)
             END
 
 
@@ -74,7 +79,12 @@
               cz_FlushFileBuffers(LONG hFile),BOOL,PROC,PASCAL,RAW,NAME('FlushFileBuffers')
               cz_memcpy(LONG lpDest,LONG lpSource,LONG nCount),LONG,PROC,NAME('_memcpy')
               cz_GetFileSize(LONG hFile, LONG lpFileSizeHigh),ULONG,PASCAL,RAW,NAME('GetFileSize')
+              cz_MultiByteToWideChar(ULONG CodePage, ULONG dwFlags, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpWideCharStr, LONG cchWideChar),LONG,PASCAL,RAW,NAME('MultiByteToWideChar')
+              cz_WideCharToMultiByte(ULONG CodePage, ULONG dwFlags, LONG lpWideCharStr, LONG cchWideChar, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpDefaultChar, LONG lpUsedDefaultChar),LONG,PASCAL,RAW,NAME('WideCharToMultiByte')
+              cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
+              cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
+              cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
               cz_GetProcAddress(ulong hModule, *cstring lpProcName), ulong, pascal, raw, name('GetProcAddress'), dll(1)
             END
             
@@ -95,13 +105,17 @@ fp_zipClose   UNSIGNED,NAME('cz_zipClose')
 fp_zipOpenNewFileInZip    UNSIGNED,NAME('cz_zipOpenNewFileInZip')
 fp_zipOpenNewFileInZip2   UNSIGNED,NAME('cz_zipOpenNewFileInZip2')
 fp_zipOpenNewFileInZip3   UNSIGNED,NAME('cz_zipOpenNewFileInZip3')
+fp_zipOpenNewFileInZip4   UNSIGNED,NAME('cz_zipOpenNewFileInZip4')
+fp_zipOpenNewFileInZip4_64    UNSIGNED,NAME('cz_zipOpenNewFileInZip4_64')
 
 fp_unzOpen    UNSIGNED,NAME('cz_unzOpen')
 fp_unzClose   UNSIGNED,NAME('cz_unzClose')
+fp_unzGetGlobalInfo   UNSIGNED,NAME('cz_unzGetGlobalInfo')
 fp_unzGoToFirstFile   UNSIGNED,NAME('cz_unzGoToFirstFile')
 fp_unzGoToNextFile    UNSIGNED,NAME('cz_unzGoToNextFile')
 fp_unzOpenCurrentFilePassword UNSIGNED,NAME('cz_unzOpenCurrentFilePassword')
 fp_unzGetCurrentFileInfo  UNSIGNED,NAME('cz_unzGetCurrentFileInfo')
+fp_unzGetCurrentFileInfo64  UNSIGNED,NAME('cz_unzGetCurrentFileInfo64')
 fp_unzOpenCurrentFile UNSIGNED,NAME('cz_unzOpenCurrentFile')
 fp_unzReadCurrentFile UNSIGNED,NAME('cz_unzReadCurrentFile')
 fp_unzCloseCurrentFile    UNSIGNED,NAME('cz_unzCloseCurrentFile')
@@ -111,9 +125,14 @@ fp_deflate    UNSIGNED,NAME('cz_deflate')
 fp_deflateEnd UNSIGNED,NAME('cz_deflateEnd')
 fp_crc32  UNSIGNED,NAME('cz_crc32')
 
+hNormaliz     unsigned
+fp_NormalizeString    UNSIGNED,NAME('cz_NormalizeString')
+
 !================================================================
 ! Binding guard. The handles and pointers above are shared by every thread in
-! the process, so they are bound once, under BindLock, and never cleared.
+! the process, so they are bound once, under BindLock, and never cleared after
+! that. Until LibsBound is set nothing may call through them: every method that
+! uses the DLLs calls LoadLibs first.
 ! BindLockInit creates the lock at program start, before any thread is started.
 ! It is deliberately never destroyed: a global ZipToolsClass may outlive it.
 !================================================================
@@ -134,10 +153,8 @@ BindLockInit.Construct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipApiWrapper.Construct   PROCEDURE()
   CODE
-  IF Self.LoadLibs() <> LEVEL:BENIGN
-    HALT(0,'ZipApiWrapper: Failed to load zlibwapi.dll')
-  END
-  ! Nothing to initialize
+  ! A failure is not fatal here: each operation tries again and reports it
+  Self.LoadLibs()
 
 !--------------------------------------------------------------------
 ! Destructor - Class destructor
@@ -146,9 +163,23 @@ ZipApiWrapper.Destruct    PROCEDURE()
   CODE
   ! Nothing to clean up
 
+!--------------------------------------------------------------------
+! LoadLibs - Loads the DLLs and binds their functions, once per process
+!
+! zlib1.dll is optional: some versions of zlibwapi.dll, such as the one that
+! comes with StringTheory, have the core functions too. The one shipped with
+! this library does not, and needs zlib1.dll.
+!
+! After a failure nothing stays loaded, so the next call starts again.
+!
+! Returns:
+!   LEVEL:Benign if everything is ready. Otherwise LEVEL:Notify, and the error
+!   code is CZ_ZIP_ERR_DLL
+!--------------------------------------------------------------------
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
-cName     CSTRING(64)
 Result    LONG
+CoreResult    LONG,AUTO
+DllName   CSTRING(20)
 
   CODE
   IF LibsBound THEN RETURN LEVEL:Benign.
@@ -164,24 +195,26 @@ Result    LONG
     RETURN LEVEL:Benign
   END
 
-  IF hZlibWapi = 0
-    cName = 'zlibwapi.dll'
-    hZlibWapi = cz_LoadLibrary(cName)
-    IF hZlibWapi = 0
-      Self.Trace('LoadLibs: Failed to load ' & CLIP(cName))
-      BindLock.Release()
-      RETURN LEVEL:Notify
-    END
+  hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
+  hZlib1    = Self.LoadOneLib('zlib1.dll')
+  Result = CHOOSE(hZlibWapi <> 0, LEVEL:Benign, LEVEL:Notify)
+  IF Result = LEVEL:Benign
+    DO BindAll
   END
 
-  IF hZlib1 = 0
-    cName = 'zlib1.dll'
-    hZlib1 = cz_LoadLibrary(cName)
-    ! may still be 0 on older ST installs
+  IF Result = LEVEL:Benign
+    LibsBound = TRUE                     ! only after every pointer is set
+  ELSE
+    IF hZlibWapi THEN cz_FreeLibrary(hZlibWapi).
+    IF hZlib1 THEN cz_FreeLibrary(hZlib1).
+    hZlibWapi = 0
+    hZlib1 = 0
+    Self.SetError('LoadLibs: zlibwapi.dll or a zlib function is missing', CZ_ZIP_ERR_DLL)
   END
+  BindLock.Release()
+  RETURN Result
 
-  Result = LEVEL:Benign
-
+BindAll ROUTINE
   ! ---------------- ZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_zipOpen,                  hZlibWapi, 'zipOpen', Result)
   Result = Self.BindFunc(fp_zipWriteInFileInZip,      hZlibWapi, 'zipWriteInFileInZip', Result)
@@ -191,29 +224,79 @@ Result    LONG
   Result = Self.BindFunc(fp_zipOpenNewFileInZip,      hZlibWapi, 'zipOpenNewFileInZip', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip2,     hZlibWapi, 'zipOpenNewFileInZip2', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip3,     hZlibWapi, 'zipOpenNewFileInZip3', Result)
+  fp_zipOpenNewFileInZip4 = 0            ! optional; may be left from an earlier attempt
+  Self.BindFunc(fp_zipOpenNewFileInZip4,              hZlibWapi, 'zipOpenNewFileInZip4', Result)
+  fp_zipOpenNewFileInZip4_64 = 0         ! optional, as above
+  Self.BindFunc(fp_zipOpenNewFileInZip4_64,           hZlibWapi, 'zipOpenNewFileInZip4_64', Result)
 
   ! ---------------- UNZIP API (minizip functions, always in zlibwapi.dll)
   Result = Self.BindFunc(fp_unzOpen,                  hZlibWapi, 'unzOpen', Result)
   Result = Self.BindFunc(fp_unzClose,                 hZlibWapi, 'unzClose', Result)
+  fp_unzGetGlobalInfo = 0                ! optional; may be left from an earlier attempt
+  Self.BindFunc(fp_unzGetGlobalInfo,                  hZlibWapi, 'unzGetGlobalInfo', Result)
   Result = Self.BindFunc(fp_unzGoToFirstFile,         hZlibWapi, 'unzGoToFirstFile', Result)
   Result = Self.BindFunc(fp_unzGoToNextFile,          hZlibWapi, 'unzGoToNextFile', Result)
   Result = Self.BindFunc(fp_unzOpenCurrentFilePassword,hZlibWapi,'unzOpenCurrentFilePassword', Result)
   Result = Self.BindFunc(fp_unzGetCurrentFileInfo,    hZlibWapi, 'unzGetCurrentFileInfo', Result)
+  fp_unzGetCurrentFileInfo64 = 0         ! optional, as above: older DLLs do not have it
+  Self.BindFunc(fp_unzGetCurrentFileInfo64,           hZlibWapi, 'unzGetCurrentFileInfo64', Result)
   Result = Self.BindFunc(fp_unzOpenCurrentFile,       hZlibWapi, 'unzOpenCurrentFile', Result)
   Result = Self.BindFunc(fp_unzReadCurrentFile,       hZlibWapi, 'unzReadCurrentFile', Result)
   Result = Self.BindFunc(fp_unzCloseCurrentFile,      hZlibWapi, 'unzCloseCurrentFile', Result)
 
   ! ---------------- CORE ZLIB API (prefer zlib1.dll, fallback to zlibwapi.dll)
+  ! All from the same DLL: a stream made by one must not be used by the other
+  IF hZlib1 <> 0
+    CoreResult = LEVEL:Benign
+    CoreResult = Self.BindFunc(fp_deflateInit2_, hZlib1, 'deflateInit2_', CoreResult)
+    CoreResult = Self.BindFunc(fp_deflate,       hZlib1, 'deflate',       CoreResult)
+    CoreResult = Self.BindFunc(fp_deflateEnd,    hZlib1, 'deflateEnd',    CoreResult)
+    CoreResult = Self.BindFunc(fp_crc32,         hZlib1, 'crc32',         CoreResult)
+    IF CoreResult <> LEVEL:Benign
+      cz_FreeLibrary(hZlib1)
+      hZlib1 = 0
+    END
+  END
   Result = Self.BindCoreFunc(fp_deflateInit2_, hZlib1, hZlibWapi, 'deflateInit2_', Result)
   Result = Self.BindCoreFunc(fp_deflate,       hZlib1, hZlibWapi, 'deflate',       Result)
   Result = Self.BindCoreFunc(fp_deflateEnd,    hZlib1, hZlibWapi, 'deflateEnd',    Result)
   Result = Self.BindCoreFunc(fp_crc32,         hZlib1, hZlibWapi, 'crc32',         Result)
 
-  IF Result = LEVEL:Benign
-    LibsBound = TRUE                     ! only after every pointer is set
+  ! ---------------- Windows function for file names; optional
+  IF hNormaliz = 0
+    DllName = 'normaliz.dll'
+    hNormaliz = cz_LoadLibrary(DllName)
   END
-  BindLock.Release()
-  RETURN Result
+  IF hNormaliz <> 0
+    Self.BindFunc(fp_NormalizeString, hNormaliz, 'NormalizeString', Result)
+  END
+
+
+!-------------------------------
+! Helper: load a DLL from the program's own folder, or else through the normal
+! search. Returns 0 if it is not found or cannot be loaded.
+!-------------------------------
+ZipApiWrapper.LoadOneLib  PROCEDURE(STRING DllName)!,UNSIGNED
+Path      CSTRING(FILE:MaxFilePath+1)
+PathLen   LONG,AUTO
+hDll      UNSIGNED
+  CODE
+  PathLen = cz_GetModuleFileName(0, Path, SIZE(Path))
+  IF PathLen > 0 AND PathLen < SIZE(Path) - 1
+    PathLen = INSTRING('\', Path, -1, PathLen)
+    IF PathLen > 0 AND PathLen + LEN(CLIP(DllName)) < SIZE(Path)
+      Path = SUB(Path, 1, PathLen) & CLIP(DllName)
+      hDll = cz_LoadLibrary(Path)
+    END
+  END
+  IF hDll = 0
+    Path = CLIP(DllName)
+    hDll = cz_LoadLibrary(Path)
+  END
+  IF hDll = 0
+    Self.Trace('LoadLibs: Failed to load ' & CLIP(DllName))
+  END
+  RETURN hDll
 
 
 !-------------------------------
@@ -262,11 +345,13 @@ ProcAddr LONG
 
 ZipApiWrapper.zipOpen PROCEDURE(*CSTRING ZipFileName, LONG appendmode)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_zipOpen(ZipFileName, appendmode)
 
 ZipApiWrapper.zipWriteInFileInZip PROCEDURE(LONG zipHandle, LONG pBuf, ULONG len)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
 
   RetValue = cz_zipWriteInFileInZip(zipHandle, pBuf, len)
   IF RetValue < 0
@@ -278,6 +363,7 @@ RetValue                            LONG
 ZipApiWrapper.zipCloseFileInZipRaw    PROCEDURE(LONG zipFile, LONG uncompressed_size, ULONG crc32)
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_zipCloseFileInZipRaw(zipFile, uncompressed_size, crc32)
   IF RetValue < 0
     Self.SetError('ZipApiWrapper: zipCloseFileInZipRaw', RetValue)
@@ -287,6 +373,7 @@ RetValue                                LONG
 ZipApiWrapper.zipCloseFileInZip   PROCEDURE(LONG zipFile)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_zipCloseFileInZip(zipFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: zipCloseFileInZip', RetValue)
@@ -296,6 +383,7 @@ RetValue                            LONG
 ZipApiWrapper.zipClose    PROCEDURE(LONG zipFile, *CSTRING global_comment)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   ! NULL keeps the comment of an archive opened for append; '' would erase it
   RetValue = cz_zipClose(zipFile, CHOOSE(global_comment = '', CZ_NULL, ADDRESS(global_comment)))
   IF RetValue < 0
@@ -311,6 +399,7 @@ globPtr                             LONG
 cmtPtr                              LONG
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   fnPtr  = CHOOSE(LEN(CLIP(filename))=0, CZ_NULL, ADDRESS(filename))
   zfPtr  = ADDRESS(zipfi)
   locPtr = CHOOSE(LEN(CLIP(extrafield_local))=0, CZ_NULL, ADDRESS(extrafield_local))
@@ -347,6 +436,7 @@ globPtr                                 LONG
 cmtPtr                                  LONG
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   fnPtr  = CHOOSE(LEN(CLIP(filename))=0, CZ_NULL, ADDRESS(filename))
   zfPtr  = ADDRESS(zipfi)
   locPtr = CHOOSE(LEN(CLIP(extrafield_local))=0, CZ_NULL, ADDRESS(extrafield_local))
@@ -391,6 +481,7 @@ cmtPtr                                  LONG
 pwdPtr                                  LONG
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   IF password <> ''
     WindowBits = 15
     MemLevel  = 8
@@ -426,16 +517,151 @@ TracezipOpenNewFileInZip3Error    Routine
   Self.Trace('   zipfi.dosDate: ' & zipfi.dosDate &  ', zipfi.internal_fa: ' & zipfi.internal_fa & ', zipfi.external_fa: ' & zipfi.external_fa)
   Self.Trace('  Pointers - fnPtr: ' & fnPtr & ', zfPtr: ' & zfPtr & ', locPtr: ' & locPtr)
   Self.Trace('             globPtr: ' & globPtr & ', cmtPtr: ' & cmtPtr & ', pwdPtr: ' & pwdPtr)
+
+!--------------------------------------------------------------------
+! zipOpenNewEntry - Opens a new entry in an archive
+!
+! A name that is not pure ASCII is stored as UTF-8, with the flag that says so.
+! ASCII names are stored as they are, without the flag. The entry comment stays
+! empty (the flag would apply to it too).
+!
+! Parameters:
+!   zipFile        - Handle from zipOpen
+!   filename       - Entry name in the Windows code page
+!   zipfi          - Date and attributes
+!   method, level  - Compression method and level
+!   password       - Blank for no encryption
+!   crcForCrypting - CRC of the uncompressed data, needed with a password
+!   zip64          - 1 if the entry can be 4 GB or larger, otherwise 0
+!
+! Returns:
+!   0 on success. CZ_ZIP_ERR_NAME if the name cannot be stored correctly, and
+!   CZ_ZIP_ERR_DLL if the DLL is not loaded or too old for zip64
+!--------------------------------------------------------------------
+ZipApiWrapper.zipOpenNewEntry PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64)
+StoredName                      CSTRING(SIZE(filename) * 3 + 1)     ! UTF-8 needs up to 3 bytes for one
+NamePtr                         LONG,AUTO
+PasswordPtr                     LONG,AUTO
+Flags                           ULONG
+RetValue                        LONG,AUTO
+  CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
+  IF zip64 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_DLL.
+  IF NOT SELF.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, filename, StoredName) THEN RETURN CZ_ZIP_ERR_NAME.
+  IF NOT SELF.IsAscii(StoredName)
+    ! Without the flag the name would be read as something else
+    IF fp_zipOpenNewFileInZip4 = 0 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_NAME.
+    Flags = CZ_ZIP_FLAG_UTF8
+  END
+
+  NamePtr     = CHOOSE(LEN(StoredName) = 0, CZ_NULL, ADDRESS(StoredName))
+  PasswordPtr = CHOOSE(LEN(CLIP(password)) = 0, CZ_NULL, ADDRESS(password))
+  IF fp_zipOpenNewFileInZip4_64 <> 0
+    RetValue = cz_zipOpenNewFileInZip4_64(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
+  ELSIF fp_zipOpenNewFileInZip4 <> 0
+    RetValue = cz_zipOpenNewFileInZip4(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
+  ELSE
+    RetValue = cz_zipOpenNewFileInZip3(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
+      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
+  END
+  RETURN RetValue
+
+!--------------------------------------------------------------------
+! ConvertName - Converts a file name from one code page to another
+!
+! UTF-8 can store an accent as a separate character, as macOS often does. Such a
+! name is first changed to the usual form with one character. If that form does
+! not exist in ToCodePage the name is tried as it is: the Vietnamese code page
+! has separate accents too.
+!
+! Parameters:
+!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM or CZ_CP_UTF8
+!   Source - The name to convert
+!   Dest   - Receives the converted name
+!
+! Returns:
+!   TRUE if Dest is exactly the same name. FALSE if it is not: Source is not
+!   valid, or Dest has "?" for characters that ToCodePage does not have, or
+!   Dest is blank because the name does not fit. Such a name is for display only
+!--------------------------------------------------------------------
+ZipApiWrapper.ConvertName PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest)
+Wide                        STRING(LEN(Source) * 2 + 2),AUTO        ! UTF-16
+WideLen                     LONG,AUTO
+Composed                    STRING(LEN(Source) * 2 + 2),AUTO        ! UTF-16
+ComposedLen                 LONG,AUTO
+IsExact                     BYTE(TRUE)
+  CODE
+  Dest = ''
+  IF FromCodePage = ToCodePage OR SELF.IsAscii(Source)
+    IF LEN(Source) >= SIZE(Dest) THEN RETURN FALSE.
+    Dest = Source
+    RETURN TRUE
+  END
+
+  ! 8 = MB_ERR_INVALID_CHARS
+  WideLen = cz_MultiByteToWideChar(FromCodePage, 8, ADDRESS(Source), LEN(Source), ADDRESS(Wide), LEN(Source))
+  IF WideLen = 0
+    IsExact = FALSE
+    WideLen = cz_MultiByteToWideChar(FromCodePage, 0, ADDRESS(Source), LEN(Source), ADDRESS(Wide), LEN(Source))
+    IF WideLen = 0 THEN RETURN FALSE.
+  END
+
+  IF IsExact AND FromCodePage = CZ_CP_UTF8 AND fp_NormalizeString <> 0
+    ! 1 = NormalizationC. If it fails, go on without it
+    ComposedLen = cz_NormalizeString(1, ADDRESS(Wide), WideLen, ADDRESS(Composed), LEN(Source))
+    IF ComposedLen > 0 AND SELF.WideToName(ToCodePage, ADDRESS(Composed), ComposedLen, Dest) THEN RETURN TRUE.
+  END
+  IF NOT SELF.WideToName(ToCodePage, ADDRESS(Wide), WideLen, Dest) THEN IsExact = FALSE.
+  RETURN IsExact
+
+! Part of ConvertName: UTF-16 to ToCodePage, with the same return value
+ZipApiWrapper.WideToName PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest)
+DestLen                     LONG,AUTO
+UsedDefault                 LONG                                    ! Set if a character was replaced
+  CODE
+  IF ToCodePage = CZ_CP_UTF8 OR (ToCodePage = CZ_CP_ACP AND cz_GetACP() = CZ_CP_UTF8)
+    ! UTF-8 has every character, and Windows does not accept the options below
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 0, WidePtr, WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, CZ_NULL)
+  ELSE
+    ! 400h = WC_NO_BEST_FIT_CHARS: never use a similar character instead
+    DestLen = cz_WideCharToMultiByte(ToCodePage, 400h, WidePtr, WideLen, ADDRESS(Dest), SIZE(Dest) - 1, CZ_NULL, ADDRESS(UsedDefault))
+  END
+  IF DestLen = 0
+    Dest = ''
+    RETURN FALSE
+  END
+  Dest[DestLen + 1] = '<0>'
+  RETURN CHOOSE(UsedDefault = 0, TRUE, FALSE)
+
+! TRUE if the bytes of Source are valid UTF-8, which includes pure ASCII
+ZipApiWrapper.IsUtf8  PROCEDURE(*CSTRING Source)
+  CODE
+  IF Source = '' THEN RETURN TRUE.
+  ! 8 = MB_ERR_INVALID_CHARS
+  RETURN CHOOSE(cz_MultiByteToWideChar(CZ_CP_UTF8, 8, ADDRESS(Source), LEN(Source), CZ_NULL, 0) > 0, TRUE, FALSE)
+
+ZipApiWrapper.IsAscii PROCEDURE(*CSTRING Name)
+i                       LONG,AUTO
+  CODE
+  LOOP i = 1 TO LEN(Name)
+    IF VAL(Name[i]) > 127 THEN RETURN FALSE.
+  END
+  RETURN TRUE
+
 !--------------------------------------------------------------------
 ! UNZIP API wrapper methods
 !--------------------------------------------------------------------
 ZipApiWrapper.unzOpen PROCEDURE(*CSTRING ZipFileName)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_unzOpen(ZipFileName)
 
 ZipApiWrapper.unzClose    PROCEDURE(LONG unzFile)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_unzClose(unzFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: unzClose error: ', RetValue)
@@ -443,17 +669,32 @@ RetValue                    LONG
   RETURN RetValue
 
 ZipApiWrapper.unzGoToFirstFile    PROCEDURE(LONG unzFile)
+GlobalInfo                          GROUP           ! unz_global_info
+number_entry                          ULONG
+size_comment                          ULONG
+                                    END
+RetValue                            LONG,AUTO
   CODE
-  RETURN cz_unzGoToFirstFile(unzFile)
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
+  RetValue = cz_unzGoToFirstFile(unzFile)
+  ! The DLL reports an archive without entries as damaged
+  IF RetValue = CZ_ZIP_BADZIPFILE AND fp_unzGetGlobalInfo <> 0
+    IF cz_unzGetGlobalInfo(unzFile, ADDRESS(GlobalInfo)) = CZ_Z_OK AND GlobalInfo.number_entry = 0
+      RetValue = CZ_END_OF_LIST
+    END
+  END
+  RETURN RetValue
 
 ZipApiWrapper.unzGoToNextFile PROCEDURE(LONG unzFile)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzGoToNextFile(unzFile)
 
 ZipApiWrapper.unzOpenCurrentFilePassword  PROCEDURE(LONG unzFile, *CSTRING password)
 pwdPtr                                      LONG
 RetValue                                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   ! Handle password parameter carefully
   SELF.Trace('unzOpenCurrentFilePassword: Password length = ' & LEN(CLIP(password)))
   
@@ -479,6 +720,7 @@ ZipApiWrapper.unzGetCurrentFileInfo   PROCEDURE( |
 
 RetValue                                LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   Self.Trace('unzGetCurrentFileInfo: Called with buffer size=' & filenameBufferSize)
   Self.Trace('unzGetCurrentFileInfo: filename addr=' & ADDRESS(filename) & ' extraField=' & extraField & ' comment=' & comment)
 
@@ -492,17 +734,48 @@ RetValue                                LONG
   END
 
   RETURN RetValue
+
+! Gets the uncompressed size of the current entry, also above 4 GB (Zip64).
+! Returns CZ_ZIP_ERR_DLL if the DLL is too old to give a size above 4 GB
+ZipApiWrapper.unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize)
+Info                                    LIKE(UnzipFileInfoType)
+Info64                                  GROUP           ! unz_file_info64
+Fields                                    ULONG,DIM(8)  ! up to and including compressed_size
+SizeLow                                   ULONG
+SizeHigh                                  ULONG
+Rest                                      ULONG,DIM(16)
+                                        END
+NoName                                  CSTRING(2)
+RetValue                                LONG,AUTO
+  CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
+  UncompressedSize = 0
+  IF fp_unzGetCurrentFileInfo64 = 0
+    RetValue = SELF.unzGetCurrentFileInfo(unzFile, Info, NoName, 0, CZ_NULL, 0, CZ_NULL, 0)
+    ! FFFFFFFFh means that the real size is in the Zip64 data. It is written in
+    ! decimal because a ULONG is never equal to 0FFFFFFFFh in Clarion
+    IF RetValue = 0 AND Info.uncompressed_size = 4294967295 THEN RetValue = CZ_ZIP_ERR_DLL.
+    IF RetValue = 0 THEN UncompressedSize = Info.uncompressed_size.
+  ELSE
+    RetValue = cz_unzGetCurrentFileInfo64(unzFile, ADDRESS(Info64), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, 0)
+    IF RetValue = 0 THEN UncompressedSize = Info64.SizeHigh * 4294967296.0 + Info64.SizeLow.
+  END
+  RETURN RetValue
+
 ZipApiWrapper.unzOpenCurrentFile  PROCEDURE(LONG unzFile)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzOpenCurrentFile(unzFile)
 
 ZipApiWrapper.unzReadCurrentFile  PROCEDURE(LONG unzFile, *STRING buf, ULONG len)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_unzReadCurrentFile(unzFile, buf, len)
 
 ZipApiWrapper.unzCloseCurrentFile PROCEDURE(LONG unzFile)
 RetValue                            LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_unzCloseCurrentFile(unzFile)
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: unzCloseCurrentFile error:', RetValue)
@@ -514,15 +787,18 @@ RetValue                            LONG
 !--------------------------------------------------------------------
 ZipApiWrapper.deflateInit2_   PROCEDURE(*STRING strm, LONG level, LONG method, LONG windowBits, LONG memLevel, LONG strategy, *CSTRING version, LONG stream_size)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_deflateInit2_(ADDRESS(strm), level, method, windowBits, memLevel, strategy, version, stream_size)
 
 ZipApiWrapper.deflate PROCEDURE(LONG strm, LONG flush)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RETURN cz_deflate(strm, flush)
 
 ZipApiWrapper.deflateEnd  PROCEDURE(*STRING strm)
 RetValue                    LONG
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   RetValue = cz_deflateEnd(ADDRESS(strm))
   IF RetValue < 0
     SELF.SetError('ZipApiWrapper: deflateEnd error:', RetValue)
@@ -531,6 +807,7 @@ RetValue                    LONG
 
 ZipApiWrapper.crc32   PROCEDURE(ULONG crc, *STRING buf, ULONG len)
   CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
   RETURN cz_crc32(crc, ADDRESS(buf), len)
 
 !--------------------------------------------------------------------

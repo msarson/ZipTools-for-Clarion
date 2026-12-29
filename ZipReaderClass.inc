@@ -40,10 +40,13 @@ ExtractZipFile   PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL  ! Extract al
 ! ZIP information methods
 GetZipContents   PROCEDURE(*STRING ZipFileName, *ZipQueueType ContentsQueue),BOOL,VIRTUAL  ! Get list of files in ZIP
 GetZipFileCount  PROCEDURE(*STRING ZipFileName),LONG  ! Get number of files in ZIP
-GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed size of ZIP contents
+GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed size of ZIP contents, up to 2 GB
+GetZipTotalBytes PROCEDURE(*STRING ZipFileName),REAL  ! Get total uncompressed size of ZIP contents, any size
 
 ! Extraction helpers
-GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath),BYTE,PRIVATE
+OpenErrorCode    PROCEDURE(),LONG,PRIVATE
+GetEntryInfo     PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING EntryName),LONG,PRIVATE
+GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath),BYTE,PRIVATE
 CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE
 MoveIntoPlace    PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags),BYTE,PRIVATE
 KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled),BYTE,PRIVATE
