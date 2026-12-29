@@ -418,6 +418,7 @@ The wrapper also provides access to several Windows API functions for file opera
 - `GetFileAttributes`, `GetFullPathName`: Gets the attributes or full path of a file
 - `ReplaceFile`, `MoveFileEx`: Replaces or moves a file
 - `UpperCase`: Makes a name upper case the way Windows does, including accented letters
+- `IsCharStart`, `FindText`, `LastBackslash`: Search a name or path without taking the second byte of a Japanese, Chinese or Korean character for a backslash or `|`
 - `FlushFileBuffers`: Flushes file buffers to disk
 - `MemCpy`: Copies memory from one location to another
 - `ODS`: Outputs a debug string

@@ -88,6 +88,7 @@
               cz_MultiByteToWideChar(ULONG CodePage, ULONG dwFlags, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpWideCharStr, LONG cchWideChar),LONG,PASCAL,RAW,NAME('MultiByteToWideChar')
               cz_WideCharToMultiByte(ULONG CodePage, ULONG dwFlags, LONG lpWideCharStr, LONG cchWideChar, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpDefaultChar, LONG lpUsedDefaultChar),LONG,PASCAL,RAW,NAME('WideCharToMultiByte')
               cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
+              cz_IsDBCSLeadByte(LONG TestChar),BOOL,PASCAL,RAW,NAME('IsDBCSLeadByte')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
               cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
@@ -292,7 +293,7 @@ hDll      UNSIGNED
   CODE
   PathLen = cz_GetModuleFileName(0, Path, SIZE(Path))
   IF PathLen > 0 AND PathLen < SIZE(Path) - 1
-    PathLen = INSTRING('\', Path, -1, PathLen)
+    PathLen = Self.LastBackslash(Path)
     IF PathLen > 0 AND PathLen + LEN(CLIP(DllName)) < SIZE(Path)
       Path = SUB(Path, 1, PathLen) & CLIP(DllName)
       hDll = cz_LoadLibrary(Path)
@@ -922,6 +923,53 @@ ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
 ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
   CODE
   IF LEN(AnyName) > 0 THEN cz_CharUpperBuff(ADDRESS(AnyName), LEN(AnyName)).
+
+!--------------------------------------------------------------------
+! IsCharStart - Tells if the byte at a position is the start of a character
+!
+! On Japanese, Chinese and Korean code pages the second byte of a character can
+! have the value of a backslash or a |. Every search for one of those must use
+! this method, or FindText or LastBackslash. The second byte is never below 40h,
+! so slashes, dots and colons can be searched for in the normal way.
+!
+! The bytes just before Pos that can be a first byte are counted: whatever comes
+! before them ends a character, so they pair up from there, and with an odd
+! number the last one belongs with the byte at Pos.
+!
+! Returns:
+!   FALSE for the second byte of a character, otherwise TRUE
+!--------------------------------------------------------------------
+ZipApiWrapper.IsCharStart PROCEDURE(STRING AnyText, LONG Pos)
+i                       LONG,AUTO
+  CODE
+  IF VAL(AnyText[Pos]) < 40h THEN RETURN TRUE.
+  i = Pos - 1
+  LOOP WHILE i > 0
+    IF VAL(AnyText[i]) < 81h THEN BREAK.             ! Never a first byte: no need to ask Windows
+    IF NOT cz_IsDBCSLeadByte(VAL(AnyText[i])) THEN BREAK.
+    i -= 1
+  END
+  RETURN CHOOSE((Pos - 1 - i) % 2 = 0, TRUE, FALSE)
+
+! INSTRING for whole characters: position of Find in AnyText from Start on, or 0
+ZipApiWrapper.FindText    PROCEDURE(STRING Find, STRING AnyText, LONG Start=1)
+Pos                     LONG,AUTO
+  CODE
+  Pos = Start - 1
+  LOOP
+    Pos = INSTRING(Find, AnyText, 1, Pos + 1)
+    IF Pos = 0 THEN RETURN 0.
+    IF SELF.IsCharStart(AnyText, Pos) THEN RETURN Pos.
+  END
+
+! Position of the last backslash in a path, or 0
+ZipApiWrapper.LastBackslash PROCEDURE(STRING Path)
+i                       LONG,AUTO
+  CODE
+  LOOP i = LEN(Path) TO 1 BY -1
+    IF Path[i] = '\' AND SELF.IsCharStart(Path, i) THEN RETURN i.
+  END
+  RETURN 0
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG

@@ -168,7 +168,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
           ELSIF FileName
             Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
 
-            IF FileName[LEN(CLIP(FileName))] = '/' OR FileName[LEN(CLIP(FileName))] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
+            IF SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
               Self.Trace('ExtractZipFile: Creating directory [' & CLIP(FilePath) & ']')
               IF NOT FileUtility.CreateDirectoriesFromPath(FilePath)
                 Self.Errors.SetError('ExtractZipFile: Failed to create directory [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_EXTRACT)
@@ -423,6 +423,15 @@ Result            LONG,AUTO
   END
   RETURN CZ_Z_OK
 
+! TRUE if an entry name ends in a slash or backslash, which means it is a folder
+ZipReaderClass.EndsInSlash PROCEDURE(*CSTRING EntryName)
+i                 LONG,AUTO
+  CODE
+  i = LEN(EntryName)
+  IF i = 0 THEN RETURN FALSE.
+  IF EntryName[i] = '/' THEN RETURN TRUE.
+  RETURN CHOOSE(EntryName[i] = '\' AND SELF.ZipApi.IsCharStart(EntryName, i), TRUE, FALSE)
+
 !--------------------------------------------------------------------
 ! GetEntryTarget - Works out where a ZIP entry may be written
 !
@@ -444,6 +453,8 @@ Result            LONG,AUTO
 ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath)
 RawPath           CSTRING(FILE:MaxFilePath+1)
 PartName          STRING(FILE:MaxFilePath)
+OneChar           CSTRING(6)
+Converted         CSTRING(FILE:MaxFilePath*3+1)
 NameLen           LONG,AUTO
 NameStart         LONG(1)
 PartStart         LONG,AUTO
@@ -464,7 +475,7 @@ i                 LONG,AUTO
 
   PartStart = NameStart
   LOOP i = NameStart TO NameLen + 1
-    IF i > NameLen OR EntryName[i] = '\' OR EntryName[i] = '/'
+    IF i > NameLen OR EntryName[i] = '/' OR (EntryName[i] = '\' AND SELF.ZipApi.IsCharStart(EntryName, i))
       IF i > PartStart
         ! Also covers '..'. A folder part that is exactly '.' is harmless; test
         ! its length, because comparing with '.' would also accept '. '
@@ -481,14 +492,22 @@ i                 LONG,AUTO
         OF 'CON' OROF 'PRN' OROF 'AUX' OROF 'NUL' OROF 'CONIN$' OROF 'CONOUT$' OROF 'CLOCK$'
           RETURN FALSE
         END
-        IF (PartName[1:3] = 'COM' OR PartName[1:3] = 'LPT') AND PartName[5 : SIZE(PartName)] = ''
-          ! Windows also accepts superscript 1, 2 and 3
-          IF INSTRING(PartName[4], '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
+        IF (PartName[1:3] = 'COM' OR PartName[1:3] = 'LPT') AND PartName[4] <> '' AND PartName[8 : SIZE(PartName)] = ''
+          ! Windows also accepts superscript 1, 2 and 3. Their codes differ for each code
+          ! page, some with two bytes, so look at the character in code page 1252
+          OneChar = CLIP(PartName[4 : 7])
+          IF SELF.ZipApi.ConvertName(CZ_CP_ACP, 1252, OneChar, Converted) AND LEN(Converted) = 1
+            IF INSTRING(Converted, '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
+          END
         END
       END
       PartStart = i + 1
-    ELSIF VAL(EntryName[i]) < 32 OR INSTRING(EntryName[i], ':*?"<<>|', 1, 1)
-      RETURN FALSE                                 ! Drive, stream or invalid character
+    ELSIF VAL(EntryName[i]) < 32 OR INSTRING(EntryName[i], ':*?"<<>|\', 1, 1)
+      IF SELF.ZipApi.IsCharStart(EntryName, i) THEN RETURN FALSE.   ! Drive, stream or invalid character
+      ! Second byte of a character. In a name with invalid characters, Windows may
+      ! see this byte as a character of its own
+      RawPath = EntryName[NameStart : NameLen]
+      IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
     END
   END
 
@@ -620,7 +639,7 @@ Handle            LONG,AUTO
 Seed              LONG,AUTO
 i                 LONG,AUTO
   CODE
-  Folder = SUB(FilePath, 1, INSTRING('\', FilePath, -1, LEN(FilePath)))
+  Folder = SUB(FilePath, 1, SELF.ZipApi.LastBackslash(FilePath))
   Seed = RANDOM(10000, 99000)
   LOOP i = 1 TO 100
     ! Short name, so it fits wherever the folder itself fits
@@ -999,8 +1018,7 @@ i                           LONG,AUTO
 
    
    ! Same test as ExtractZipFile: ends with a slash, or has the folder attribute
-    i = LEN(FileName)
-    ContentsQueue.IsFolder = CHOOSE(FileName[i] = '/' OR FileName[i] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, 1, 0)
+    ContentsQueue.IsFolder = CHOOSE(SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, 1, 0)
 
    
     ADD(ContentsQueue)

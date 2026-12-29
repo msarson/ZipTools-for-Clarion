@@ -137,6 +137,10 @@ ReplaceFile             PROCEDURE(*CSTRING lpReplacedFileName, *CSTRING lpReplac
 MoveFileEx              PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL
 GetFullPathName         PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer),ULONG
 UpperCase               PROCEDURE(*CSTRING AnyName)
+! Searches that never match the second byte of a double-byte character
+IsCharStart             PROCEDURE(STRING AnyText, LONG Pos),BYTE
+FindText                PROCEDURE(STRING Find, STRING AnyText, LONG Start=1),LONG
+LastBackslash           PROCEDURE(STRING Path),LONG
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC
 ODS                     PROCEDURE(*CSTRING lpOutputString)
 WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG
