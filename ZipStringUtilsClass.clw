@@ -80,7 +80,7 @@ temp        &STRING
     RETURN
   END
   sourceLen = SELF.Length
-  replaceLen = LEN(CLIP(replacement))
+  replaceLen = LEN(replacement)            ! Spaces at its end are part of it
   newLen = sourceLen - skip + replaceLen
   SELF.EnsureCap(newLen)
 
@@ -102,7 +102,7 @@ start  LONG(1)
     pos = SELF.ZipApi.FindText(find, SELF.Buffer[1:SELF.Length], start)
     IF ~pos THEN BREAK.
     SELF.ReplaceAt(pos, skip, replacement)
-    start = pos + LEN(CLIP(replacement))   ! The inserted text is not searched again
+    start = pos + LEN(replacement)         ! The inserted text is not searched again
   END
 
 ZipStringUtilsClass.GetFileExtension PROCEDURE(STRING fileName)

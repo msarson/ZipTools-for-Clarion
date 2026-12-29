@@ -113,7 +113,7 @@ ReplaceAt PROCEDURE(LONG pos, LONG skip, STRING replacement)
 
 - `pos` - The position in the string where replacement should begin (1-based)
 - `skip` - The number of characters to skip/replace
-- `replacement` - The string to insert at the specified position
+- `replacement` - The string to insert at the specified position. Spaces at its end are inserted too, so `CLIP` a padded variable. Spaces at the end of the whole result are removed, as in `SetValue`
 
 #### Example
 
@@ -136,7 +136,7 @@ ReplaceAll PROCEDURE(STRING find, STRING replacement)
 #### Parameters
 
 - `find` - The substring to find and replace
-- `replacement` - The string to replace with
+- `replacement` - The string to replace with, including any spaces at its end, as in `ReplaceAt`
 
 #### Example
 
