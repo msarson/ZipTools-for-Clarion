@@ -184,7 +184,7 @@ END
 **Returns:** 0 if every file is good, otherwise the error code that extracting that file gives. The test stops at the first damaged file, and `ErrorFile` is its name. It is blank if the ZIP itself cannot be opened or its list of files is damaged.
 
 - A ZIP with a password needs the password: a missing one gives -209, a wrong one is reported as damage.
-- The number of files must be what the ZIP says: if not, the error is -103.
+- The number of files must be what the ZIP says: if not, the error is -103. The number is not checked if the end of the ZIP is in a form that this library does not know.
 - Not checked: names, so a ZIP can be good and still have a name that `ExtractZipFile` refuses, and folder entries without data. If `zlibwapi.dll` does not have the function `unzGetCurrentFileInfo64`, a size that is wrong by exactly 4 GB is not noticed.
 - If the program closes before the end, the result is -215.
 
