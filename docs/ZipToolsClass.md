@@ -125,7 +125,7 @@ If the ZIP could not be cleaned up you do not get -215 but the real problem: -10
 
 `CreateZipFile` shows no button and ignores a cancel when it could not undo its work:
 
-- An existing ZIP has to be written directly, because a temporary file cannot be created in its folder, another program has the ZIP open, or the ZIP is a link or has more than one hard link.
+- An existing ZIP has to be written directly, because a temporary file cannot be created in its folder, another program has the ZIP open in a way that prevents replacing it, or the ZIP is a link or has more than one hard link.
 - Files are added to a ZIP with a directory that the library does not recognise.
 
 #### `Cancel`
