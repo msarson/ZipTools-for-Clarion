@@ -352,6 +352,7 @@ TotalFileSize               ULONG
   ! Setup Mutex
   ZipMutex &= NewMutex()
   IF ZipMutex &= NULL
+    SELF.ZipApi.zipClose(zipFH, Self.Comment)
     Self.Errors.SetError('CreateZipFile: NewMutex failed', CZ_ZIP_INTERNALERROR)
     MESSAGE('Failed to create mutex', 'Error')
     RETURN 1
@@ -832,7 +833,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
     ELSE
       FileSize = ThreadContext.ZipApi.GetFileSize(FileHandle)
       IF FileSize = 4294967295
-        Err = ThreadContext.ZipApi.GetLastError()
+        Err = ThreadContext.ZipApi.GetLastError()      ! before CloseFile can change it
+        ThreadContext.ZipApi.CloseFile(FileHandle)
         ThreadContext.Trace('GetFileSize failed, Err=' & Err & ' File=' & czFileName)
         Result = CZ_ZIP_ERR_FILE_READ
       ELSE
