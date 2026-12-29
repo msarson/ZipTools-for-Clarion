@@ -153,9 +153,13 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
         END
 
         CLEAR(FileInfo)
-        Result = SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL)
-        IF Result = CZ_Z_OK
-          IF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FileInfo.size_filename, FilePath)
+        Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
+        IF Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME
+          IF Result = CZ_ZIP_ERR_NAME
+            Self.Errors.SetError('ExtractZipFile: Entry name cannot be used on this PC [' & CLIP(FileName) & ']', CZ_ZIP_ERR_NAME)
+            ClosingWindow = 1
+            POST(EVENT:CloseWindow)
+          ELSIF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FilePath)
             Self.Errors.SetError('ExtractZipFile: Unsafe or invalid entry name refused [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
             ClosingWindow = 1
             POST(EVENT:CloseWindow)
@@ -354,6 +358,51 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
   RETURN ReturnValue
 
 !--------------------------------------------------------------------
+! GetEntryInfo - Gets the information and the name of the current entry
+!
+! The name is converted to the Windows code page. Everything that uses a name
+! on this PC, the safety checks included, must use this one. Looking an entry up
+! in the archive by name would need the stored bytes instead.
+!
+! Parameters:
+!   unzFH     - Handle from unzOpen
+!   FileInfo  - Receives the entry information
+!   EntryName - Receives the converted name
+!
+! Returns:
+!   0 on success, or CZ_ZIP_ERR_NAME if the name is not valid or cannot be
+!   represented in the Windows code page: EntryName is then only for display and
+!   must not be used as a file name. Any other value is an error from the DLL
+!--------------------------------------------------------------------
+ZipReaderClass.GetEntryInfo PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING EntryName)
+StoredName        CSTRING(65536),AUTO           ! The longest name a ZIP can hold
+CodePage          ULONG,AUTO
+Result            LONG,AUTO
+  CODE
+  EntryName = ''
+  StoredName = ''
+  Result = SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, StoredName, SIZE(StoredName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL)
+  IF Result <> CZ_Z_OK THEN RETURN Result.
+
+  IF BAND(FileInfo.flag, CZ_ZIP_FLAG_UTF8) <> 0
+    CodePage = CZ_CP_UTF8
+  ELSIF FileInfo.version = 0
+    ! Without the flag the name should be in the OEM code page. Older versions of
+    ! this library stored it in the Windows code page. They can be recognised by
+    ! "version made by": minizip leaves it 0, other programs fill it in
+    CodePage = CZ_CP_ACP
+  ELSE
+    CodePage = CZ_CP_OEM
+  END
+  IF NOT SELF.ZipApi.ConvertName(CodePage, CZ_CP_ACP, StoredName, EntryName) THEN RETURN CZ_ZIP_ERR_NAME.
+  ! A different length means the name contains a null character
+  IF LEN(StoredName) <> FileInfo.size_filename
+    EntryName = EntryName & '?'
+    RETURN CZ_ZIP_ERR_NAME
+  END
+  RETURN CZ_Z_OK
+
+!--------------------------------------------------------------------
 ! GetEntryTarget - Works out where a ZIP entry may be written
 !
 ! Entry names come from the archive and cannot be trusted. A name that could
@@ -364,15 +413,14 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
 !
 ! Parameters:
 !   OutputDir - Full path of the output folder, with a trailing backslash
-!   EntryName - Entry name from the archive
-!   NameSize  - Length of the entry name according to the archive
+!   EntryName - Entry name in the Windows code page, from GetEntryInfo
 !   FilePath  - Receives the full path to write to, blank if the name is only
 !               slashes and there is nothing to write
 !
 ! Returns:
 !   TRUE if the entry is safe to extract, FALSE if it must be refused
 !--------------------------------------------------------------------
-ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath)
+ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath)
 RawPath           CSTRING(FILE:MaxFilePath+1)
 PartName          STRING(FILE:MaxFilePath)
 NameLen           LONG,AUTO
@@ -384,8 +432,7 @@ i                 LONG,AUTO
   CODE
   FilePath = ''
   NameLen = LEN(EntryName)
-  ! A different length means the name contains a null character
-  IF NameLen = 0 OR NameLen <> NameSize THEN RETURN FALSE.
+  IF NameLen = 0 THEN RETURN FALSE.
   ! Drop leading slashes; everything below checks what is left
   LOOP WHILE NameStart <= NameLen AND (EntryName[NameStart] = '\' OR EntryName[NameStart] = '/')
     NameStart += 1
@@ -593,7 +640,7 @@ TotalSize                   REAL,AUTO
 !--------------------------------------------------------------------
 ZipReaderClass.GetZipTotalBytes PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
-FileName                    CSTRING(FILE:MaxFilePath+1)
+FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
 csZipName                   CSTRING(FILE:MaxFilePath+1)
 TotalSize                   REAL
@@ -652,7 +699,8 @@ FileHandle                  LONG
  ! Loop through all files in the ZIP
   LOOP WHILE Result = CZ_Z_OK
    ! Get the current file info
-    IF SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL) <> CZ_Z_OK
+    Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
+    IF Result <> CZ_Z_OK AND Result <> CZ_ZIP_ERR_NAME          ! The name does not matter here
       Self.Errors.SetError('GetZipTotalBytes: Error getting file info',CZ_ZIP_ERR_EXTRACT)
       BREAK
     END
@@ -695,7 +743,7 @@ FileHandle                  LONG
 !--------------------------------------------------------------------
 ZipReaderClass.GetZipFileCount PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
-FileName                    CSTRING(FILE:MaxFilePath+1)
+FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
 csZipName                   CSTRING(FILE:MaxFilePath+1)
 FileCount                   LONG
@@ -752,7 +800,8 @@ FileInfo  LIKE(UnzipFileInfoType)
  ! Loop through all files in the ZIP
   LOOP WHILE Result = CZ_Z_OK
    ! Get the current file info
-    IF SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL) <> CZ_Z_OK
+    Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
+    IF Result <> CZ_Z_OK AND Result <> CZ_ZIP_ERR_NAME          ! The name does not matter here
       Self.Errors.SetError('GetZipFileCount: Error getting file info', CZ_ZIP_ERR_EXTRACT)
       BREAK
     END
@@ -793,7 +842,7 @@ FileInfo  LIKE(UnzipFileInfoType)
 !--------------------------------------------------------------------
 ZipReaderClass.GetZipContents  PROCEDURE(*STRING ZipFileName, *ZipQueueType ContentsQueue)
 unzFH                       LONG
-FileName                    CSTRING(FILE:MaxFilePath+1)
+FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
 csZipName                   CSTRING(FILE:MaxFilePath+1)
 FileInfo                    Like(UnzipFileInfoType)
@@ -866,7 +915,8 @@ i                           LONG,AUTO
  ! Loop through all files in the ZIP
   LOOP WHILE Result = CZ_Z_OK
    ! Get the current file info
-    IF SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL) <> CZ_Z_OK
+    Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
+    IF Result <> CZ_Z_OK AND Result <> CZ_ZIP_ERR_NAME          ! Shown with ? for missing characters
       Self.Errors.SetError('GetZipContents: Error getting file info', CZ_ZIP_ERR_EXTRACT)
       BREAK
     END
@@ -879,6 +929,13 @@ i                           LONG,AUTO
     END
    
      Self.Trace('GetZipContents: Processing entry: [' & FileName & ']') 
+   
+   ! A shortened name would be the name of another file
+    IF LEN(FileName) >= SIZE(ContentsQueue.ZipFileName)
+      Self.Errors.SetError('GetZipContents: Entry name is too long [' & FileName & ']', CZ_ZIP_ERR_NAME)
+      Result = SELF.ZipApi.unzGoToNextFile(unzFH)
+      CYCLE
+    END
    
    ! Add the file info to the queue
     ContentsQueue.ZipFileName = FileName

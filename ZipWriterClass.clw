@@ -114,15 +114,9 @@ Strategy      LONG                   ! Added for compression parameters
   ! Use the adaptive compression level determined in ProcessFilesThread
   ! Default to balanced compression (level 6)
   IF HasPassword
-    Result = SELF.ZipApi.zipOpenNewFileInZip3(ZipHandle, ZipEntryName, zipfi, |
-      CNull,0, CNull,0, CNull, |
-      MethodToUse, CZ_Z_DEFAULT_LEVEL, 0, |  ! raw=0
-      WindowBits, MemLevel, Strategy, Self.Options.Password, CRC)
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, CZ_Z_DEFAULT_LEVEL, Self.Options.Password, CRC, 0)
   ELSE
-    Result = SELF.ZipApi.zipOpenNewFileInZip3(ZipHandle, ZipEntryName, zipfi, |
-      CNull,0, CNull,0, CNull, |
-      MethodToUse, CZ_Z_DEFAULT_LEVEL, 0, |  ! raw=0
-      WindowBits, MemLevel, Strategy, CNull, 0)    ! No password
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, CZ_Z_DEFAULT_LEVEL, CNull, 0, 0)    ! No password
   END
 
   IF Result <> CZ_ZIP_OK
