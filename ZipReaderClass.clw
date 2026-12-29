@@ -960,7 +960,8 @@ i                           LONG,AUTO
       CYCLE
     END
    
-   ! Add the file info to the queue
+   ! Add the file info to the queue; clear what an earlier use of the queue left
+    CLEAR(ContentsQueue)
     ContentsQueue.ZipFileName = FileName
     ContentsQueue.version = FileInfo.version
     ContentsQueue.version_needed = FileInfo.version_needed
