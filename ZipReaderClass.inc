@@ -45,7 +45,7 @@ Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
 UnzipOptions     LIKE(UnzipOptionsType)
 Owner            &ZipToolsClass  ! For the library itself: set while ZipToolsClass extracts or tests, is asked whether to stop
-ErrorFile        CSTRING(FILE:MaxFilePath+1)  ! After TestZipFile and ExtractFiles: the entry or pattern the error code is about, blank if none
+ErrorFile        CSTRING(FILE:MaxFilePath+1)  ! After ExtractZipFile, ExtractFiles and TestZipFile: the entry, file or pattern the error code is about, blank if none
 MovedOldFile     CSTRING(FILE:MaxFilePath+1)  ! For the library itself: set by MoveIntoPlace if the old file is left under this name
 CancelPressed    BYTE,PRIVATE    ! The Cancel button was pressed; only used without Owner
 

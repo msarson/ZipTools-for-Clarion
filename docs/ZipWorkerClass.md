@@ -70,7 +70,7 @@ BuildQueue()
 
 ### `WritePrecompressedToZip`
 
-Writes precompressed data to the ZIP file.
+Writes data that is already compressed to the ZIP file. See [ZipWriterClass](ZipWriterClass.md#writeprecompressedtozip) for what the data must be.
 
 ```clarion
 WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, *CSTRING ZipPath)
@@ -86,7 +86,7 @@ WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s z
 - `Crc`: CRC32 checksum of the uncompressed data
 - `ZipMutex`: Mutex for thread synchronization
 - `UseStoreMethod`: TRUE to use STORE method, FALSE to use DEFLATE
-- `ZipPath`: Path of the file within the ZIP archive
+- `ZipPath`: Not used
 
 **Returns:** 0 on success, error code on failure
 

@@ -241,6 +241,7 @@ Chosen            BYTE
 EndReached        BYTE(FALSE)         ! Every entry was handled
 SeenError         LONG                ! The error code that SELF.ErrorFile belongs to
 KeptFile          CSTRING(FILE:MaxFilePath+1)  ! First existing file kept because of UZ_OVERWRITE_FAIL
+StrayFile         CSTRING(FILE:MaxFilePath+1)  ! First old file that Windows renamed, and that did not get its name back
 UnusableName      CSTRING(FILE:MaxFilePath+1)  ! First entry that no pattern can choose
 UnusableCount     LONG
 MissingOrder      LONG                ! Place of the first record that is not in the ZIP
@@ -381,7 +382,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   ! The DLL stops without an error if the ZIP states fewer entries than it has
   IF TestOnly AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     IF NOT SELF.HasAllEntries(csZipName)
-      Self.Errors.SetError(Method & ': The number of entries is not right', CZ_ZIP_BADZIPFILE)
+      Self.Errors.SetError(Method & ': The number of entries is not right, or the directory cannot be read', CZ_ZIP_BADZIPFILE)
     END
   END
 
@@ -395,6 +396,12 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   IF RefusedCount > 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Errors.SetError(Method & ': ' & RefusedCount & ' existing file(s) not replaced', CZ_ZIP_ERR_FILE_EXISTS)
     SELF.ErrorFile = KeptFile
+  END
+
+  ! Goes before every other error, also a cancel: the user's own file has another name now
+  IF StrayFile
+    Self.Errors.SetError(Method & ': An existing file is now [' & StrayFile & ']', CZ_ZIP_ERR_FILE_WRITE)
+    SELF.ErrorFile = StrayFile
   END
 
   ! Prepare return value
@@ -644,6 +651,7 @@ EndEntry ROUTINE
   IF TempPath
     IF FileComplete AND NOT SELF.MoveIntoPlace(TempPath, FilePath, MoveFlags)
       Self.Errors.SetError(Method & ': Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+      IF StrayFile = '' THEN StrayFile = SELF.MovedOldFile.
       FileComplete = FALSE
     END
     IF FileComplete

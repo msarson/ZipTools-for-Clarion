@@ -62,7 +62,8 @@ ZipWriterClass.Destruct  PROCEDURE()
 !   the first part of the file, and extraction gives no error. After any other error
 !   the ZIP has no data of the file, except when it is CZ_ZIP_ERR_CANCELLED and
 !   EntryCut is set: then the last entry has only the first part. RemoveLastEntry can
-!   take it out once the ZIP is closed
+!   take it out once the ZIP is closed. A password of only spaces is refused with
+!   CZ_ZIP_ERR_INVALID_PARAMETER
 !--------------------------------------------------------------------
 ZipWriterClass.AddFileToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
 BufAddress    LONG,AUTO
@@ -77,6 +78,7 @@ EntryInfo     LIKE(zip_fileinfo_s),AUTO
 Result        LONG,AUTO
 CloseResult   LONG,AUTO
   CODE
+  IF SELF.IsBlankPassword() THEN RETURN CZ_ZIP_ERR_INVALID_PARAMETER.
   BufAddress = ADDRESS(ReadBuf)
   EntryInfo = zipfi
   SELF.StringUtils.Start()
@@ -165,6 +167,14 @@ CloseResult   LONG,AUTO
   END
   IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
   RETURN Result
+
+! TRUE if the password has only spaces. Clarion sees that as no password, so the data
+! would be stored without encryption
+ZipWriterClass.IsBlankPassword PROCEDURE()
+  CODE
+  IF LEN(SELF.Options.Password) = 0 OR SELF.Options.Password <> '' THEN RETURN FALSE.
+  SELF.Errors.SetError('ZipWriterClass: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
+  RETURN TRUE
 
 ! TRUE if the operation is cancelled
 ZipWriterClass.Stopping PROCEDURE()
@@ -598,21 +608,26 @@ i             LONG,AUTO
   END
 
 !--------------------------------------------------------------------
-! WritePrecompressedToZip - Writes precompressed data to a ZIP file
+! WritePrecompressedToZip - Writes data that is already compressed to a ZIP file
+!
+! For the result of CompressFileToBuffer, or with UseStoreMethod for a file as it is,
+! such as the result of ReadFileToBuffer. The data goes into the ZIP unchanged.
 !
 ! Parameters:
 !   ZipHandle - Handle to the ZIP file
 !   ZipEntryName - Name of the entry in the ZIP file
 !   zipfi - File info structure
-!   pCompBuf - Buffer containing compressed data
-!   CompSize - Size of compressed data
-!   UncSize - Uncompressed size
-!   Crc - CRC32 checksum
+!   pCompBuf - Address of the data
+!   CompSize - Size of the data
+!   UncSize - Size of the original file. The same as CompSize if UseStoreMethod is TRUE
+!   Crc - CRC32 checksum of the original file
 !   ZipMutex - Mutex for thread synchronization
-!   UseStoreMethod - TRUE to store without compression, FALSE to use deflate
+!   UseStoreMethod - FALSE if the data is raw deflate data, TRUE if it is not compressed
+!   OriginalFilePath - Not used
 !
 ! Returns:
-!   0 on success, error code on failure
+!   0 on success, error code on failure. CZ_ZIP_ERR_INVALID_PARAMETER if the sizes
+!   differ with UseStoreMethod, or if the password has only spaces
 !--------------------------------------------------------------------
 ZipWriterClass.WritePrecompressedToZip PROCEDURE( |
   LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, |
@@ -622,12 +637,13 @@ Result        LONG,AUTO
 CNull         CSTRING(2)
 MethodToUse   LONG
 HasPassword   BYTE
-FileHandle    LONG
-ReadBuf       STRING(1048576),AUTO   ! 1MB read buffer
-BytesRead     ULONG,AUTO
-PasswordPtr   LONG
-TotalWritten  ULONG
   CODE
+  IF SELF.IsBlankPassword() THEN RETURN CZ_ZIP_ERR_INVALID_PARAMETER.
+  IF UseStoreMethod AND CompSize <> UncSize
+    Self.Errors.SetError('WritePrecompressedToZip: data to store is not the original file, Entry=' & CLIP(ZipEntryName), CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN CZ_ZIP_ERR_INVALID_PARAMETER
+  END
+
   ! Normalize entry name (forward slashes only) using StringUtils
   ! First normalize to backslashes
   ZipEntryName = SELF.StringUtils.NormalizePath(ZipEntryName)
@@ -638,8 +654,9 @@ TotalWritten  ULONG
   SELF.StringUtils.ReplaceAll('\', '/')
   ZipEntryName = SELF.StringUtils.GetValue()
 
-  ! Decide method: 0 = STORE, 8 = DEFLATED
-  IF UseStoreMethod
+  ! Decide method: 0 = STORE, 8 = DEFLATED. Even an empty file has some deflate data, so
+  ! without any data, for example for a folder, the entry must be a stored one
+  IF UseStoreMethod OR (CompSize = 0 AND UncSize = 0)
     MethodToUse = 0
   ELSE
     MethodToUse = CZ_Z_DEFLATED
@@ -654,11 +671,8 @@ TotalWritten  ULONG
   IF UncSize = 0 THEN HasPassword = FALSE.
 
   !===============================================================
-  ! Original file path is no longer required since we're using the buffer directly
-  !===============================================================
-
-  !===============================================================
-  ! Open file in ZIP - with or without password
+  ! Open file in ZIP - with or without password. The last parameter
+  ! tells the DLL not to compress the data again
   !===============================================================
   ! Acquire mutex for ZIP file operations
   IF NOT ZipMutex &= NULL
@@ -667,9 +681,9 @@ TotalWritten  ULONG
   
   ! CompressionLevel is set by ProcessFilesThread for each file
   IF HasPassword
-    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, Self.Options.Password, CRC, 0)
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, Self.Options.Password, CRC, 0, 1)
   ELSE
-    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, CNull, 0, 0)    ! No password
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, CNull, 0, 0, 1)    ! No password
   END
 
   IF Result <> CZ_ZIP_OK
@@ -689,7 +703,7 @@ TotalWritten  ULONG
   Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, pCompBuf, CompSize)
   IF Result <> CZ_ZIP_OK
     Self.Errors.SetError('WritePrecompressedToZip: zipWriteInFileInZip failed, Entry=' & CLIP(ZipEntryName) & ' Size=' & CompSize, Result)
-    SELF.ZipApi.zipCloseFileInZip(ZipHandle)
+    SELF.ZipApi.zipCloseFileInZipRaw(ZipHandle, UncSize, Crc)
     IF NOT ZipMutex &= NULL
       ZipMutex.Release()
     END
@@ -697,9 +711,9 @@ TotalWritten  ULONG
   END
 
   !===============================================================
-  ! Close file in ZIP
+  ! Close file in ZIP, with the size and CRC of the original file
   !===============================================================
-  Result = SELF.ZipApi.zipCloseFileInZip(ZipHandle)
+  Result = SELF.ZipApi.zipCloseFileInZipRaw(ZipHandle, UncSize, Crc)
   IF Result <> CZ_ZIP_OK
     Self.Errors.SetError('WritePrecompressedToZip: close failed, Result=' & Result & ' Entry=' & CLIP(ZipEntryName), Result)
     IF NOT ZipMutex &= NULL

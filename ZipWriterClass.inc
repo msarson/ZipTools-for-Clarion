@@ -45,6 +45,7 @@ ReadPiece               PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULO
 CompressPiece           PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText),ULONG,PRIVATE
 WritePiece              PROCEDURE(LONG ZipHandle, LONG pBuf, ULONG Size),LONG,PRIVATE
 Stopping                PROCEDURE(),BYTE,PRIVATE
+IsBlankPassword         PROCEDURE(),BYTE,PRIVATE
 
 ! Changing the directory at the end of a ZIP that is not open
 FindDirectory           PROCEDURE(*CSTRING ZipPath),REAL

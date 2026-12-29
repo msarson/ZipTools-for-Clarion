@@ -96,7 +96,10 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 **Note:** Progress is displayed automatically if ShowProgress is TRUE
 
-**Returns:** 0 on success, error code on failure
+**Returns:** 0 on success, error code on failure. `ErrorFile` is the file it is about
+
+- In a rare case Windows renames an existing file, and then cannot put the new one in its place or undo that. The error is then -1007, whatever else went wrong, and `ErrorFile` is the path of the existing file (`zt` with a number, and `.tmp`). Rename it to get it back.
+- A Zip64 ZIP with other data in front of it, such as a self-extracting program, cannot be opened (-1004) if the positions in it do not count that data. This is a limit of `zlibwapi.dll`.
 
 <!-- Note: The ExtractSpecificFile and ExtractPasswordProtectedZip methods have been replaced by the more flexible ExtractZipFile method with the Options parameter -->
 
@@ -210,7 +213,7 @@ They normally stop within a tenth of a second, also halfway a large file. A read
 
 `GetErrorCode()` is `CZ_ZIP_ERR_CANCELLED` (-215). The methods that extract or test return that code too, and `CreateZipFile` returns the number of errors, which is then at least 1. A cancel that comes when all the work is already done has no effect: the result is complete and there is no error.
 
-If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed.
+If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed. After extracting it can be -1007, if an existing file is left under another name (see [ExtractZipFile](#extractzipfile)).
 
 #### When it cannot be cancelled
 
@@ -308,7 +311,7 @@ TRUE (the default) shows a Cancel button in the progress window. With FALSE the 
 
 ### `ErrorFile`
 
-After `CreateZipFile`, `ExtractFiles` and `TestZipFile`, the file the error code is about; after `ExtractFiles` it can also be a pattern. Blank if there is none. `ExtractZipFile` does not set or clear it.
+After `CreateZipFile`, `ExtractZipFile`, `ExtractFiles` and `TestZipFile`, the file the error code is about; after `ExtractFiles` it can also be a pattern. Blank if there is none.
 
 ### `BaseFolder`
 

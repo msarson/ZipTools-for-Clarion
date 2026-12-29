@@ -50,7 +50,7 @@ AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG 
 - `ZipMutex`: Mutex for thread synchronization; may be NULL
 - `UseStoreMethod`: TRUE to store without compression
 
-`CompressionLevel` sets the deflate level and `Options.Password` the password.
+`CompressionLevel` sets the deflate level and `Options.Password` the password. A password of only spaces is refused (-209).
 
 **Returns:** 0 on success, error code on failure. After -1010 the ZIP has an entry that is not complete:
 
@@ -95,7 +95,7 @@ RemoveLastEntry(*CSTRING ZipPath, REAL FirstPos),BYTE
 
 ### `CompressFileToBuffer`
 
-Reads a file and compresses it to the internal buffer.
+Reads a file and compresses it to the internal buffer, `ZipCompBuf`. `WritePrecompressedToZip` can write the result.
 
 ```clarion
 CompressFileToBuffer(*CSTRING FileName, *ULONG OutUncSize, *ULONG OutCrc, *ULONG OutCompSize)
@@ -128,7 +128,7 @@ ReadFileToBuffer(STRING FileName, *STRING BufRef, ULONG MaxSize, *ULONG OutSize,
 
 ### `WritePrecompressedToZip`
 
-Writes precompressed data to the ZIP file.
+Writes data that is already compressed to the ZIP file, for example the result of `CompressFileToBuffer`. The data is stored unchanged, with the size and CRC you give, and encrypted if `Options.Password` is set. An empty file is never encrypted.
 
 ```clarion
 WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>)
@@ -138,15 +138,15 @@ WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zi
 - `ZipHandle`: Handle to the open ZIP file
 - `ZipEntryName`: Name of the entry in the ZIP file
 - `zipfi`: File information structure
-- `pCompBuf`: Pointer to the compressed data buffer
-- `CompSize`: Size of the compressed data
-- `UncSize`: Uncompressed size of the data
-- `Crc`: CRC32 checksum of the uncompressed data
-- `ZipMutex`: Mutex for thread synchronization
-- `UseStoreMethod`: TRUE to use STORE method, FALSE to use DEFLATE
-- `OriginalFilePath` (optional): Original file path (for logging)
+- `pCompBuf`: Address of the data, such as `ADDRESS(MyZipWriter.ZipCompBuf)`
+- `CompSize`: Size of the data
+- `UncSize`: Size of the original file
+- `Crc`: CRC32 checksum of the original file
+- `ZipMutex`: Mutex for thread synchronization; may be NULL
+- `UseStoreMethod`: FALSE for raw deflate data, as `CompressFileToBuffer` makes. TRUE for data that is not compressed, as `ReadFileToBuffer` reads: `CompSize` and `UncSize` must then be the same
+- `OriginalFilePath` (optional): Not used
 
-**Returns:** 0 on success, error code on failure
+**Returns:** 0 on success, error code on failure. -209 if the two sizes differ with `UseStoreMethod`, or if the password has only spaces
 
 ### `DumpHex`
 
