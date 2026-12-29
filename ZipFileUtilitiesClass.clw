@@ -359,7 +359,9 @@ Success                                           BOOL(TRUE)
     IF i = 0 THEN RETURN FALSE.  ! No share name
     i += 1
   ELSE
-    i = 4  ! Start after drive letter and colon (e.g., "C:\")
+    i = 1                                       ! Relative path, e.g. "ab\cd\"
+    IF SUB(TempPath, 2, 1) = ':' THEN i = 3.    ! After the drive, e.g. "C:"
+    IF SUB(TempPath, i, 1) = '\' THEN i += 1.   ! After the root backslash
   END
   LOOP WHILE i <= LEN(CLIP(TempPath))
     ! Find the next backslash
