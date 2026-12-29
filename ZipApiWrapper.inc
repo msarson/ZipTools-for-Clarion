@@ -139,6 +139,8 @@ ODS                     PROCEDURE(*CSTRING lpOutputString)
 WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG
 Sleep                   PROCEDURE(ULONG dwMilliseconds)
 GetFileSize             PROCEDURE(*LONG hFile),ULONG
+GetFileSize64           PROCEDURE(LONG hFile),REAL
+RewindFile              PROCEDURE(LONG hFile),BOOL
 FlushFileBuffers        PROCEDURE(LONG hFile),BOOL
 MemCpy                  PROCEDURE(*STRING Dest,*STRING Source,LONG nCount),LONG,PROC
 ! Debug and utility methods

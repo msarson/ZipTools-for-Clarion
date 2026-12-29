@@ -36,6 +36,8 @@ CompressFileToBuffer    PROCEDURE(*CSTRING FileName, *ULONG OutUncSize, *ULONG O
 ReadFileToBuffer        PROCEDURE(STRING FileName, *STRING BufRef, ULONG MaxSize, *ULONG OutSize, *ULONG OutCrc),LONG,VIRTUAL
 
 ! ZIP entry operations
+AddFileToZip            PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod),LONG,VIRTUAL
+ReadPiece               PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULONG BytesRead),LONG,PRIVATE
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>),LONG,VIRTUAL
 
 ! Utility methods

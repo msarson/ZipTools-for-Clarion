@@ -93,6 +93,9 @@ CZ_ZIP_ERR_FILE_CLOSE    EQUATE(-1005)  ! Failed to close file
 CZ_ZIP_ERR_FILE_READ     EQUATE(-1006)  ! Failed to read file
 CZ_ZIP_ERR_FILE_WRITE    EQUATE(-1007)  ! Failed to write file
 CZ_ZIP_ERR_DUPLICATE     EQUATE(-1008)  ! Another file in the same call has the same name in the ZIP
+CZ_ZIP_ERR_FILE_TOO_LARGE EQUATE(-1009) ! File of about 4 GB or more, and zlibwapi.dll is too old for it
+CZ_ZIP_ERR_INCOMPLETE    EQUATE(-1010)  ! Failed halfway a file: its entry in the ZIP is not complete
+CZ_ZIP64_FROM            EQUATE(4000000000)  ! File size from which an entry is written as Zip64
 
 !*************************************************************************
 ! Extended Clarion-zLib Error Codes

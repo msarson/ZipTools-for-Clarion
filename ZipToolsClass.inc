@@ -38,7 +38,7 @@ UnzipOptions    LIKE(UnzipOptionsType)
 ! Private properties
 
 Comment         CSTRING(1001)             ! Comment for the ZIP file
-
+ErrorFile       CSTRING(FILE:MaxFilePath+1)  ! After CreateZipFile: the file the error code is about, blank if none
 
 BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder path for relative paths in ZIP
 

@@ -21,13 +21,8 @@ ZipWorkerClass.Construct PROCEDURE()
   SELF.EndTime = 0
   SELF.ElapsedTime = 0
   
-  ! Initialize buffers with default capacity
-  SELF.RawBuf &= NEW STRING(2097152)  ! 2MB initial capacity
-  SELF.RawCap = 2097152
-  
-  SELF.CompBuf &= NEW STRING(4194304) ! 4MB initial capacity for better compression
-  SELF.CompCap = 4194304
-  
+  ! CompBuf is allocated by the thread when it has a file to add
+
   Self.ZipApi &= NEW ZipApiWrapper
   Self.Writer &= NEW ZipWriterClass
   Self.Errors &= NEW ZipErrorClass
@@ -215,13 +210,6 @@ TargetSize ULONG             ! Target size for this thread
     DISPOSE(Self.CompBuf)
     Self.CompBuf &= NULL
   END
-  
-  ! Recreate buffers with default capacity
-  Self.RawBuf &= NEW STRING(2097152)  ! 2MB initial capacity
-  Self.RawCap = 2097152
-  
-  Self.CompBuf &= NEW STRING(4194304) ! 4MB initial capacity for better compression
-  Self.CompCap = 4194304
   
   Self.Errors &= NEW ZipErrorClass
   Self.Writer &= NEW ZipWriterClass
