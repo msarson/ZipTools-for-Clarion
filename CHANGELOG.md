@@ -2,7 +2,7 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-29
 
 ### ⚠️ Breaking Changes ⚠️
 - The progress windows have a Cancel button when `ShowProgress` is TRUE, and Esc presses it. Zipping and extracting can therefore end with the new error `CZ_ZIP_ERR_CANCELLED` (-215). Set `ShowCancelButton` to FALSE for windows without the button (#39)

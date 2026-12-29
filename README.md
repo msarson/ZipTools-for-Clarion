@@ -10,9 +10,17 @@ A high-performance ZIP library for Clarion applications that provides simple int
 
 > **Important:** The ZipTools template requires cape01.tpw and cape02.tpw files to be installed. These are available with any Capesoft product - their free GUTS or REFLECTION addons include these files. See the [Installation and Usage](#installation-and-usage) section for details.
 
-## ⚠️ Breaking Changes in Version 1.5.0 ⚠️
+## ⚠️ Breaking Changes in Version 1.6.0 ⚠️
 
 These are the changes most likely to affect your program. The [CHANGELOG](CHANGELOG.md) has the full list.
+
+- The progress windows have a Cancel button, so zipping and extracting can end with the new error `CZ_ZIP_ERR_CANCELLED` (-215). Set `ShowCancelButton` to FALSE to leave the button out
+- Replacing an existing ZIP needs disk space for both the old and the new one, because the old one is kept until the new one is ready
+- A class derived from one of the library's classes may need another name for a member that the library now has too
+
+## Breaking Changes in Version 1.5.0
+
+If you are updating from a version before 1.5.0, you also need these changes:
 
 - **Extracting follows the `Overwrite` option.** Before, existing files were always replaced. The default is now to ask, so a program that runs unattended must set `UZ_OVERWRITE_SILENT`, or it will wait for an answer
 - Extraction stops with an error at an entry with an unsafe name, such as `..\file.txt`, and a blank `OutputFolder` is an error
