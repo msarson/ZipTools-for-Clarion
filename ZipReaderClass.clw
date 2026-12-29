@@ -470,10 +470,10 @@ i                 LONG,AUTO
   IF NameStart > NameLen THEN RETURN TRUE.          ! Nothing to write
   ! Windows cannot open longer paths, and a truncated one is another file
   IF LEN(OutputDir) + NameLen - NameStart + 1 >= FILE:MaxFilePath THEN RETURN FALSE.
-  ! On a double-byte code page Windows turns a name with invalid bytes into another
-  ! one: it can drop the last byte, or see a second byte as a character of its own.
-  ! 129 is a first byte on all of these code pages, and on no other
-  IF NOT SELF.ZipApi.IsCharStart('<129>\', 2)
+  ! On a code page with characters of more than one byte, Windows turns a name with
+  ! invalid bytes into another one: it can drop the last byte, for example, or see a
+  ! second byte as a character of its own
+  IF SELF.ZipApi.IsMultiByte()
     RawPath = EntryName[NameStart : NameLen]
     IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
   END

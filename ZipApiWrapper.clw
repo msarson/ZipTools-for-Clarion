@@ -89,6 +89,7 @@
               cz_WideCharToMultiByte(ULONG CodePage, ULONG dwFlags, LONG lpWideCharStr, LONG cchWideChar, LONG lpMultiByteStr, LONG cbMultiByte, LONG lpDefaultChar, LONG lpUsedDefaultChar),LONG,PASCAL,RAW,NAME('WideCharToMultiByte')
               cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
               cz_IsDBCSLeadByte(LONG TestChar),BOOL,PASCAL,RAW,NAME('IsDBCSLeadByte')
+              cz_GetCPInfo(ULONG CodePage, LONG lpCPInfo),BOOL,PASCAL,RAW,NAME('GetCPInfo')
               cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
               cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
@@ -975,7 +976,21 @@ OtherCharacter ROUTINE
     IF SELF.WideToName(CZ_CP_ACP, ADDRESS(Wide), WideLen, Capital) AND LEN(Capital) = CharLen
       AnyName[i : i+CharLen-1] = Capital
     END
+  ELSIF NOT cz_IsDBCSLeadByte(VAL(AnyName[i]))
+    CharLen = 1                                                     ! UTF-8: the next byte can be a letter
   END
+
+! TRUE if the Windows code page has characters of more than one byte: Japanese, Chinese, Korean or UTF-8
+ZipApiWrapper.IsMultiByte PROCEDURE()
+CodePageInfo                GROUP                                   ! CPINFO
+MaxCharSize                   ULONG
+DefaultChar                   STRING(2)
+LeadByte                      STRING(12)
+Padding                       STRING(2)
+                            END
+  CODE
+  IF NOT cz_GetCPInfo(CZ_CP_ACP, ADDRESS(CodePageInfo)) THEN RETURN FALSE.
+  RETURN CHOOSE(CodePageInfo.MaxCharSize > 1, TRUE, FALSE)
 
 !--------------------------------------------------------------------
 ! IsCharStart - Tells if the byte at a position is the start of a character

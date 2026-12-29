@@ -49,7 +49,7 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 **Returns:** 0 on success, error code on failure
 
-Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese or Korean code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
+Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese, Korean or UTF-8 code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
 
 ### `GetZipContents`
 
