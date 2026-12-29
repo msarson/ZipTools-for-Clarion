@@ -75,7 +75,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - Several error codes had no text (#37)
 
 ### Known limits
-- If reading or writing a file over 4 MB fails halfway, the call returns -1010 and an incomplete copy of that file stays in the ZIP. zlib cannot remove it
+- If writing a file to the ZIP fails, or reading a file over 4 MB fails halfway, `CreateZipFile` returns -1010 and an incomplete entry for that file stays in the ZIP, because zlib cannot remove it. Extracting a file of up to 4 MB then stops there with an error. A file over 4 MB can be extracted as a shorter file without an error, so do not use a ZIP after -1010
 - Password-protected ZIP files use the old ZIP encryption, which is weak. AES is not supported
 
 ## [1.4.0] - 2025-10-03
