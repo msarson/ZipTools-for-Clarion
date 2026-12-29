@@ -112,6 +112,7 @@ unzGoToNextFile         PROCEDURE(LONG unzFile),LONG
 unzOpenCurrentFilePassword PROCEDURE(LONG unzFile, *CSTRING password),LONG
 unzGetCurrentFileInfo PROCEDURE(LONG unzFile, *UnzipFileInfoType pfile_info, *CSTRING filename, ULONG filenameBufferSize, <LONG extraField>, ULONG extraFieldBufferSize, <LONG comment>, ULONG commentBufferSize),LONG
 unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize),LONG
+HasFileSize64           PROCEDURE(),BYTE
 unzOpenCurrentFile      PROCEDURE(LONG unzFile),LONG
 unzReadCurrentFile      PROCEDURE(LONG unzFile, *STRING buf, ULONG len),LONG
 unzCloseCurrentFile     PROCEDURE(LONG unzFile),LONG,PROC

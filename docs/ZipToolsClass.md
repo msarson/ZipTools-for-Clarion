@@ -130,6 +130,8 @@ The options are those of `ExtractZipFile`, and work the same for every chosen fi
 
 - Without a slash, a pattern is compared with the file name; with a slash, with the whole path. `/` and `\` are the same.
 - Upper and lower case are the same, also for accented letters.
+- `?` also matches a slash.
+- The pattern `/` means everything.
 - A folder itself, such as an empty one, has no file name. Of the patterns without a slash, only `*` includes it.
 - Spaces at the end of a pattern are ignored.
 - A name that this PC cannot use (error -214) never matches. If the ZIP has one, the files that do match are extracted, and the error is then -214.
@@ -149,7 +151,7 @@ END
 - Only `ZipFileName` is used. It must be exactly the name in the ZIP, including case, slashes and spaces at the end.
 - The order of the records does not matter, and a name can be there twice.
 - A record for a folder makes only that folder, and does not extract the files in it.
-- The queue, its position and its record buffer stay as they were.
+- The records and the position of the queue do not change. In the record buffer only the fields of `ZipQueueType` are put back: fields that you added yourself can hold another value afterwards.
 
 **Returns:** 0 on success, error code on failure. `ErrorFile` is the file or pattern it is about. If there are several problems, you get the first of these:
 
@@ -158,7 +160,7 @@ END
 3. `CZ_ZIP_ERR_NAME` (-214): see above, only with a pattern
 4. `CZ_ZIP_ERR_FILE_EXISTS` (-1002): existing files were kept
 
-A blank pattern, a pattern of more than 260 characters between two `|`, and an empty queue give -209. Nothing is extracted then.
+A blank pattern, a pattern of more than 260 characters between two `|`, and an empty queue give -209. Nothing is extracted then. If the program closes before the end, the result is -215.
 
 #### `TestZipFile`
 
@@ -182,7 +184,9 @@ END
 **Returns:** 0 if every file is good, otherwise the error code that extracting that file gives. The test stops at the first damaged file, and `ErrorFile` is its name. It is blank if the ZIP itself cannot be opened or its list of files is damaged.
 
 - A ZIP with a password needs the password: a missing one gives -209, a wrong one is reported as damage.
-- Only the data is checked. A ZIP can be good and still have a name that `ExtractZipFile` refuses.
+- The number of files must be what the ZIP says: if not, the error is -103.
+- Not checked: names, so a ZIP can be good and still have a name that `ExtractZipFile` refuses, and folder entries without data. If `zlibwapi.dll` does not have the function `unzGetCurrentFileInfo64`, a size that is wrong by exactly 4 GB is not noticed.
+- If the program closes before the end, the result is -215.
 
 ### Cancelling
 

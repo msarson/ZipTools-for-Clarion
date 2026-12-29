@@ -269,6 +269,16 @@ unzGetCurrentFileSize(LONG unzFile, *REAL UncompressedSize)
 
 **Returns:** 0 on success, error code on failure
 
+#### `HasFileSize64`
+
+Tells if `unzGetCurrentFileSize` gives the whole size of a file over 4 GB. With an older `zlibwapi.dll` it can be only the low 32 bits.
+
+```clarion
+HasFileSize64(),BYTE
+```
+
+**Returns:** TRUE if the DLL gives the whole size
+
 #### `unzOpenCurrentFilePassword`
 
 Opens the current file in the ZIP archive for reading with password.

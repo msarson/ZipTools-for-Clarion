@@ -101,7 +101,7 @@ Cancel          PROCEDURE()
 IsCancelled     PROCEDURE(),BYTE,VIRTUAL
 ! For the library itself: calls IsCancelled when it is time to, and tells if the operation must stop
 CheckCancel     PROCEDURE(),BYTE,PROC
-StartReading    PROCEDURE(*UnzipOptionsType Options),PRIVATE
+StartReading    PROCEDURE(STRING Method, *UnzipOptionsType Options),PRIVATE
 EndReading      PROCEDURE(STRING Method, LONG Result),LONG,PRIVATE
 Reset           PROCEDURE()
               END

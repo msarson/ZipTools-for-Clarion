@@ -57,9 +57,9 @@ Destruct         PROCEDURE()
 ! Extraction operations
 ExtractZipFile   PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL  ! Extract all files from a ZIP
 
-ExtractFiles     PROCEDURE(*UnzipOptionsType Options, STRING Pattern),LONG         ! Extract the files that match
-ExtractFiles     PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files),LONG    ! Extract these entries of GetZipContents
-TestZipFile      PROCEDURE(*UnzipOptionsType Options),LONG           ! Read and check every entry, write nothing
+ExtractFiles     PROCEDURE(*UnzipOptionsType Options, STRING Pattern),LONG,VIRTUAL  ! Extract the files that match
+ExtractFiles     PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files),LONG,VIRTUAL  ! Extract these entries of GetZipContents
+TestZipFile      PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL  ! Read and check every entry, write nothing
 
 ! ZIP information methods
 GetZipContents   PROCEDURE(*STRING ZipFileName, *ZipQueueType ContentsQueue),BOOL,VIRTUAL  ! Get list of files in ZIP
@@ -69,6 +69,7 @@ GetZipTotalBytes PROCEDURE(*STRING ZipFileName),REAL  ! Get total uncompressed s
 
 ! Extraction helpers
 ReadEntries      PROCEDURE(*UnzipOptionsType Options, BYTE TestOnly, <*UnzipNameQueueType Names>, <*UnzipPatternQueueType Patterns>),LONG,PRIVATE
+HasAllEntries    PROCEDURE(*CSTRING ZipPath),BYTE,PRIVATE
 NameHash         PROCEDURE(*CSTRING EntryName),ULONG,PRIVATE
 IsChosenName     PROCEDURE(*UnzipNameQueueType Names, *CSTRING EntryName),BYTE,PRIVATE
 IsChosenPattern  PROCEDURE(*UnzipPatternQueueType Patterns, *CSTRING EntryName, BYTE IsFolder),BYTE,PRIVATE

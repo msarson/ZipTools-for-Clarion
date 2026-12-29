@@ -306,6 +306,65 @@ Found         BYTE,AUTO
   RETURN CHOOSE(Found = TRUE, ZipEnd.DirPos, -1)
 
 !--------------------------------------------------------------------
+! CheckDirectory - Checks that a ZIP has as many entries as its end record says
+!
+! The DLL believes that number: if it is too low, entries are left out without an error.
+!
+! Returns:
+!   FALSE if the directory does not have that number of records, or cannot be read.
+!   TRUE if it has, and also if the end of the file is not in a form that ReadEnd knows
+!--------------------------------------------------------------------
+ZipWriterClass.CheckDirectory PROCEDURE(*CSTRING ZipPath)
+hFile         LONG,AUTO
+ZipEnd        LIKE(ZipEndType)
+Buf           &STRING                                ! Part of the directory
+Done          REAL(0)                                ! Bytes of the directory before Buf
+Count         REAL(0)
+Pos           LONG(1)                                ! Next record in Buf
+Size          LONG,AUTO
+IsRight       BYTE(FALSE)
+  CODE
+  hFile = SELF.ZipApi.CreateFile(ZipPath, CZ_GENERIC_READ, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+  IF hFile = CZ_INVALID_HANDLE_VALUE THEN RETURN FALSE.
+  IF SELF.ReadEnd(hFile, ZipEnd)
+    DO CountRecords
+  ELSE
+    IsRight = TRUE
+  END
+  DISPOSE(Buf)
+  SELF.ZipApi.CloseFile(hFile)
+  RETURN IsRight
+
+CountRecords ROUTINE
+  LOOP WHILE Done + Pos - 1 < ZipEnd.DirSize
+    Size = 0
+    IF NOT Buf &= NULL THEN Size = SELF.RecordSize(Buf, Pos).
+    IF Size = 0 OR Pos + Size - 1 > SIZE(Buf)        ! Not completely in Buf: read on from this record
+      IF NOT Buf &= NULL AND Pos = 1 THEN EXIT.      ! That was tried already
+      Done += Pos - 1
+      Pos = 1
+      DISPOSE(Buf)
+      Buf &= NEW STRING(CHOOSE(ZipEnd.DirSize - Done < 1048576, ZipEnd.DirSize - Done, 1048576))
+      IF Buf &= NULL THEN EXIT.
+      IF NOT SELF.ReadAt(hFile, ZipEnd.DirPos + Done, Buf) THEN EXIT.
+      IF SIZE(Buf) >= 4
+        IF Buf[1 : 4] = 'PK<5,5>' THEN BREAK.        ! A digital signature can come after the last record
+      END
+      CYCLE
+    END
+    Pos += Size
+    Count += 1
+  END
+  IsRight = CHOOSE(Count = ZipEnd.Entries, TRUE, FALSE)
+
+! Size of the directory record at Pos in Buf, or 0 if there is none
+ZipWriterClass.RecordSize PROCEDURE(*STRING Buf, LONG Pos)
+  CODE
+  IF Pos + 45 > SIZE(Buf) THEN RETURN 0.
+  IF Buf[Pos : Pos+3] <> 'PK<1,2>' THEN RETURN 0.
+  RETURN 46 + SELF.GetNumber(Buf, Pos+28, 2) + SELF.GetNumber(Buf, Pos+30, 2) + SELF.GetNumber(Buf, Pos+32, 2)
+
+!--------------------------------------------------------------------
 ! RemoveLastEntry - Takes the last entry out of a ZIP
 !
 ! For the entry that AddFileToZip left when it was cancelled. minizip cannot do
@@ -366,12 +425,12 @@ CheckAndRemove ROUTINE
   Pos = 1
   LOOP i = 1 TO ZipEnd.Entries
     IF Pos + 45 > ZipEnd.DirSize THEN EXIT.
-    IF Dir[Pos : Pos+3] <> 'PK<1,2>' THEN EXIT.
+    LastSize = SELF.RecordSize(Dir, Pos)
+    IF LastSize = 0 THEN EXIT.
     LastPos = Pos
-    Pos += 46 + SELF.GetNumber(Dir, Pos+28, 2) + SELF.GetNumber(Dir, Pos+30, 2) + SELF.GetNumber(Dir, Pos+32, 2)
+    Pos += LastSize
   END
   IF Pos - 1 <> ZipEnd.DirSize THEN EXIT.
-  LastSize = Pos - LastPos
   NameSize = SELF.GetNumber(Dir, LastPos+28, 2)
   IF NameSize = 0 THEN EXIT.
 

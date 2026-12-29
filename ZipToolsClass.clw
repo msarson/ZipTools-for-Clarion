@@ -193,8 +193,9 @@ ZipToolsClass.Cancel  PROCEDURE()
 ! IsCancelled - Tells whether the running operation must stop
 !
 ! Called about 10 times a second, on the thread that called CreateZipFile,
-! ExtractZipFile, ExtractFiles or TestZipFile. A derived class can return TRUE here to stop the operation. It
-! must be quick. Returning FALSE does not undo a call to Cancel.
+! ExtractZipFile, ExtractFiles or TestZipFile. A derived class can return TRUE
+! here to stop the operation. It must be quick. Returning FALSE does not undo a
+! call to Cancel.
 !--------------------------------------------------------------------
 ZipToolsClass.IsCancelled PROCEDURE()
   CODE
@@ -232,7 +233,7 @@ ZipToolsClass.CheckCancel PROCEDURE()
 ZipToolsClass.ExtractZipFile PROCEDURE(*UnzipOptionsType Options)
 Result                   LONG,AUTO
   CODE
-  SELF.StartReading(Options)
+  SELF.StartReading('ExtractZipFile', Options)
   Result = Self.Reader.ExtractZipFile(Options)
   RETURN SELF.EndReading('ExtractZipFile', Result)
 
@@ -250,7 +251,7 @@ Result                   LONG,AUTO
 ZipToolsClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, STRING Pattern)
 Result                   LONG,AUTO
   CODE
-  SELF.StartReading(Options)
+  SELF.StartReading('ExtractFiles', Options)
   Result = Self.Reader.ExtractFiles(Options, Pattern)
   Self.ErrorFile = Self.Reader.ErrorFile
   RETURN SELF.EndReading('ExtractFiles', Result)
@@ -269,7 +270,7 @@ Result                   LONG,AUTO
 ZipToolsClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files)
 Result                   LONG,AUTO
   CODE
-  SELF.StartReading(Options)
+  SELF.StartReading('ExtractFiles', Options)
   Result = Self.Reader.ExtractFiles(Options, Files)
   Self.ErrorFile = Self.Reader.ErrorFile
   RETURN SELF.EndReading('ExtractFiles', Result)
@@ -287,20 +288,24 @@ Result                   LONG,AUTO
 ZipToolsClass.TestZipFile PROCEDURE(*UnzipOptionsType Options)
 Result                   LONG,AUTO
   CODE
-  SELF.StartReading(Options)
+  SELF.StartReading('TestZipFile', Options)
   Result = Self.Reader.TestZipFile(Options)
   Self.ErrorFile = Self.Reader.ErrorFile
   RETURN SELF.EndReading('TestZipFile', Result)
 
 ! Prepares the Reader for one of the methods above
-ZipToolsClass.StartReading PROCEDURE(*UnzipOptionsType Options)
+ZipToolsClass.StartReading PROCEDURE(STRING Method, *UnzipOptionsType Options)
   CODE
   SELF.CancelRequest = FALSE                         ! an earlier request does not count
   SELF.LastAsked = 0
   Self.UnzipOptions = Options
   Self.Reader.UnzipOptions = Options
   Self.Reader.Owner &= SELF                          ! it asks this object whether to stop
-  Self.Trace('Start reading ' & Options.ZipName)
+  IF Method = 'TestZipFile'
+    Self.Trace(Method & ': Start testing ' & Options.ZipName)
+  ELSE
+    Self.Trace(Method & ': Start extracting from ' & Options.ZipName & ' to ' & Options.OutputFolder)
+  END
 
 ! Takes the error code from the Reader and returns it
 ZipToolsClass.EndReading PROCEDURE(STRING Method, LONG Result)
@@ -311,7 +316,7 @@ ZipToolsClass.EndReading PROCEDURE(STRING Method, LONG Result)
   ! real cause instead of a stale (or zero "Success") code. SetError with
   ! CZ_Z_OK simply clears it on a clean extraction.
   Self.Errors.SetError(Method, Self.Reader.Errors.GetErrorCode())
-  Self.Trace(CLIP(Method) & ': Result = ' & Result)
+  Self.Trace(Method & ': Result = ' & Result)
   RETURN Self.Errors.GetErrorCode()
 
 

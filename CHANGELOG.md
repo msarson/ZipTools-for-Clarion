@@ -17,8 +17,9 @@ All notable changes to the ZipTools project will be documented in this file.
   - `ZipApiWrapper`: `SeekFile`, `TruncateFile`, `GetFileLinks`
 - The same for these members (#40, #41):
   - `ZipToolsClass`: `TestZipFile`, `ExtractFiles`, `StartReading`, `EndReading`
-  - `ZipReaderClass`: `TestZipFile`, `ExtractFiles`, `ErrorFile`, `ReadEntries`, `NameHash`, `IsChosenName`, `IsChosenPattern`, `MatchesPattern`, `UseSlashes`
-  - `ZipApiWrapper`: `NextChar`
+  - `ZipReaderClass`: `TestZipFile`, `ExtractFiles`, `ErrorFile`, `ReadEntries`, `HasAllEntries`, `NameHash`, `IsChosenName`, `IsChosenPattern`, `MatchesPattern`, `UseSlashes`
+  - `ZipWriterClass`: `CheckDirectory`, `RecordSize`
+  - `ZipApiWrapper`: `NextChar`, `HasFileSize64`
 
 ### Added
 - `ZipToolsClass.TestZipFile` checks every file in a ZIP without writing anything. It returns 0 if the ZIP is good; otherwise `ErrorFile` is the first damaged file. See [ZipToolsClass](docs/ZipToolsClass.md#testzipfile) (#40)
@@ -27,6 +28,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - `ZipWriterClass.FindDirectory` and `RemoveLastEntry`, and `ZipApiWrapper.SeekFile`, `TruncateFile` and `GetFileLinks` (#39)
 
 ### Fixed
+- Extracting a file compares its whole size with what the ZIP says. Before, a wrong size was not noticed if it was wrong by exactly 4 GB or a multiple of it. A `zlibwapi.dll` without the function `unzGetCurrentFileInfo64` still works as before (#40)
 - `CreateZipFile` could wait forever if the program closed at the moment the zip started (#39)
 - An existing ZIP with the hidden attribute can be replaced (#39)
 

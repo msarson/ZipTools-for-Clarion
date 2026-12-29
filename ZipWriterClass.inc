@@ -49,6 +49,8 @@ Stopping                PROCEDURE(),BYTE,PRIVATE
 ! Changing the directory at the end of a ZIP that is not open
 FindDirectory           PROCEDURE(*CSTRING ZipPath),REAL
 RemoveLastEntry         PROCEDURE(*CSTRING ZipPath, REAL FirstPos),BYTE
+CheckDirectory          PROCEDURE(*CSTRING ZipPath),BYTE
+RecordSize              PROCEDURE(*STRING Buf, LONG Pos),LONG,PRIVATE
 ReadEnd                 PROCEDURE(LONG hFile, *ZipEndType ZipEnd),BYTE,PRIVATE
 ReadAt                  PROCEDURE(LONG hFile, REAL Position, *STRING Buf),BYTE,PRIVATE
 WriteAt                 PROCEDURE(LONG hFile, REAL Position, *STRING Buf, LONG Size),BYTE,PRIVATE

@@ -754,6 +754,13 @@ RetValue                                LONG
 
   RETURN RetValue
 
+! Tells if unzGetCurrentFileSize gives the whole size. With an older DLL it can be
+! only the low 32 bits
+ZipApiWrapper.HasFileSize64   PROCEDURE()
+  CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN FALSE.
+  RETURN CHOOSE(fp_unzGetCurrentFileInfo64 <> 0, TRUE, FALSE)
+
 ! Gets the uncompressed size of the current entry, also above 4 GB (Zip64).
 ! Returns CZ_ZIP_ERR_DLL if the DLL is too old to give a size above 4 GB
 ZipApiWrapper.unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize)

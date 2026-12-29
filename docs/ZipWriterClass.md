@@ -69,6 +69,16 @@ FindDirectory(*CSTRING ZipPath),REAL
 
 **Returns:** The position, or -1 if the file cannot be read or its end is not as expected
 
+### `CheckDirectory`
+
+Checks that a ZIP has as many files as it says. `TestZipFile` uses it, because the DLL gives no error when that number is too low.
+
+```clarion
+CheckDirectory(*CSTRING ZipPath),BYTE
+```
+
+**Returns:** FALSE if the number is not right or the list of files cannot be read. TRUE if it is right, and also if the end of the ZIP is in a form that this library does not know
+
 ### `RemoveLastEntry`
 
 Takes the last entry out of a ZIP that this library has just closed. Everything is checked first: if anything is not as expected, the file is not changed. If writing fails halfway, the original data is put back, so the other entries can still be read.
