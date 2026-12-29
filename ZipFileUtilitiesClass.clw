@@ -336,10 +336,10 @@ ZipFileUtilitiesClass.GetFileExtension   PROCEDURE(STRING FileName)
 !--------------------------------------------------------------------
 ZipFileUtilitiesClass.CreateDirectoriesFromPath PROCEDURE(STRING DirectoryPath)
   ! Path variables
-CleanPath                                         STRING(FILE:MaxFilePath)
-DirectoryPathCString                              CSTRING(FILE:MaxFilePath+1)
-TempPath                                          CSTRING(FILE:MaxFilePath+1)
-CurrentPath                                       CSTRING(FILE:MaxFilePath+1)
+CleanPath                                         STRING(CZ_NAME_SIZE-1)
+DirectoryPathCString                              CSTRING(CZ_NAME_SIZE)
+TempPath                                          CSTRING(CZ_NAME_SIZE)
+CurrentPath                                       CSTRING(CZ_NAME_SIZE)
 
   ! Iterators
 Pos                                               LONG

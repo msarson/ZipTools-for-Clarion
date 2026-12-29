@@ -81,6 +81,9 @@ INVALID_HANDLE_VALUE  EQUATE(-1)
 ZipApiWrapper    CLASS(ZipErrorClass),TYPE,MODULE('ZipApiWrapper.clw'),LINK('ZipApiWrapper.clw',_ZIPLinkMode_),DLL(_ZIPDllMode_)
 ListHandle              LONG,PRIVATE            ! The ZIP that ListEntry is about
 ListEntry               LONG,PRIVATE            ! Number of the entry that unzGoToFirstFile and unzGoToNextFile are at
+  COMPILE('**u**',_USTRING_)
+Utf8Names               BYTE                    ! For the library itself: TRUE while ZipToolsWClass works, file names are UTF-8 then
+  **u**
 ! Constructor and Destructor
 Construct               PROCEDURE()
 Destruct                PROCEDURE()

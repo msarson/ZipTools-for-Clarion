@@ -38,9 +38,9 @@ UnzipOptions    LIKE(UnzipOptionsType)
 ! Public properties
 
 Comment         CSTRING(1001)             ! Comment for the ZIP file, used when Options.Comment is blank
-ErrorFile       CSTRING(FILE:MaxFilePath+1)  ! After CreateZipFile, ExtractZipFile, ExtractFiles and TestZipFile: the file the error code is about, blank if none
+ErrorFile       CSTRING(CZ_NAME_SIZE)     ! After CreateZipFile, ExtractZipFile, ExtractFiles and TestZipFile: the file the error code is about, blank if none
 
-BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder for names in the ZIP, for queue records that have none
+BaseFolder      CSTRING(CZ_NAME_SIZE)     ! Base folder for names in the ZIP, for queue records that have none
 
 ShowCancelButton BYTE                     ! TRUE (default) = the progress windows have a Cancel button, which Esc presses too
 CancelRequest   LONG,PRIVATE              ! Set by Cancel, read by the worker threads

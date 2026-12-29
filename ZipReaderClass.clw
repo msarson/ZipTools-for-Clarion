@@ -10,6 +10,10 @@
           MEMBER
   include('CWSYNCHM.INC'),once
           MAP
+  COMPILE('**u**',_USTRING_)
+            uz_NameLen(STRING AnyName, BYTE Utf8Names),LONG
+            uz_CutName(*CSTRING AnyName, BYTE Utf8Names)
+  **u**
           END
   Include('ZipReaderClass.inc'),ONCE
   INCLUDE('ZipToolsClass.inc'),ONCE
@@ -26,6 +30,35 @@ UZ_SCOPE_PATH              EQUATE(1)    ! The whole path
 UZ_SCOPE_TOP               EQUATE(2)    ! The file name, only of files that are not in a folder
 
 !====================================================================
+
+  COMPILE('**u**',_USTRING_)
+! Length of a name in the way Windows counts it: characters of UTF-16 for a name in UTF-8, otherwise bytes
+uz_NameLen PROCEDURE(STRING AnyName, BYTE Utf8Names)
+NameLen           LONG
+i                 LONG,AUTO
+  CODE
+  IF NOT Utf8Names THEN RETURN LEN(AnyName).
+  LOOP i = 1 TO LEN(AnyName)
+    IF BAND(VAL(AnyName[i]), 0C0h) <> 80h THEN NameLen += 1.   ! The other bytes of a character do not count,
+    IF VAL(AnyName[i]) >= 0F0h THEN NameLen += 1.              ! but one of 4 bytes counts for two
+  END
+  RETURN NameLen
+
+! Cuts a name in a field of a record or class: without UTF-8 to the size that such a field has in Clarion 10.
+! In UTF-8 only a last character that did not fit is removed
+uz_CutName PROCEDURE(*CSTRING AnyName, BYTE Utf8Names)
+i                 LONG,AUTO
+  CODE
+  IF NOT Utf8Names
+    IF LEN(AnyName) > FILE:MaxFilePath THEN AnyName = AnyName[1 : FILE:MaxFilePath].
+    RETURN
+  END
+  IF LEN(AnyName) < SIZE(AnyName) - 1 THEN RETURN.
+  LOOP i = LEN(AnyName) TO 1 BY -1
+    IF BAND(VAL(AnyName[i]), 0C0h) <> 80h THEN BREAK.
+  END
+  IF i > 1 AND VAL(AnyName[i]) >= 0C0h THEN AnyName = AnyName[1 : i-1].
+  **u**
 
 !--------------------------------------------------------------------
 ! ZipReaderClass methods
@@ -102,8 +135,16 @@ IsFolder          BYTE,AUTO
     IF PartEnd = 0 THEN PartEnd = LEN(Pattern) + 1.
     IF PartEnd > PartStart
       PartLen = LEN(CLIP(Pattern[PartStart : PartEnd - 1]))    ! No file name can end in a space
+      OMIT('**u**',_USTRING_)
       IF PartLen > FILE:MaxFilePath                            ! A shortened one would match other files
+      **u**
+      COMPILE('**u**',_USTRING_)
+      IF PartLen > FILE:MaxFilePath AND uz_NameLen(Pattern[PartStart : PartStart + PartLen - 1], SELF.ZipApi.Utf8Names) > FILE:MaxFilePath
+      **u**
         SELF.ErrorFile = SUB(Pattern, PartStart, PartLen)
+        COMPILE('**u**',_USTRING_)
+        uz_CutName(SELF.ErrorFile, SELF.ZipApi.Utf8Names)
+        **u**
         Self.Errors.SetError('ExtractFiles: A pattern is too long', CZ_ZIP_ERR_INVALID_PARAMETER)
         RETURN CZ_ZIP_ERR_INVALID_PARAMETER
       END
@@ -173,6 +214,9 @@ i                 LONG,AUTO
     GET(Files, i)
     CLEAR(Names)
     Names.Name = Files.ZipFileName
+    COMPILE('**u**',_USTRING_)
+    uz_CutName(Names.Name, SELF.ZipApi.Utf8Names)
+    **u**
     Names.Hash = SELF.NameHash(Names.Name)
     Names.Order = i
     ADD(Names)
@@ -203,8 +247,8 @@ BytesRead         LONG
 BytesWritten      ULONG
 FileHandle        LONG
 FileName          CSTRING(65536)
-FilePath          CSTRING(FILE:MaxFilePath*2)
-TempPath          CSTRING(FILE:MaxFilePath+1)
+FilePath          CSTRING(CZ_NAME_SIZE+FILE:MaxFilePath-1)
+TempPath          CSTRING(CZ_NAME_SIZE)
 TotalRead         REAL                ! A ULONG cannot count above 4 GB
 EntrySize         REAL                ! Uncompressed size that the ZIP states
 OnlyLowSize       BYTE(FALSE)         ! EntrySize has only the low 32 bits of that size
@@ -217,10 +261,15 @@ RefusedCount      LONG                ! Existing files kept because of UZ_OVERWR
 Cancelled         BYTE(FALSE)
 Written           QUEUE(UnzipWrittenQueueType)
                   END
-DirectoryPath     CSTRING(FILE:MaxFilePath+1)
+DirectoryPath     CSTRING(CZ_NAME_SIZE)
 Result            LONG
+  OMIT('**u**',_USTRING_)
 OutputDir         CSTRING(FILE:MaxFilePath+1)
-csZipName         CSTRING(FILE:MaxFilePath+1)
+  **u**
+  COMPILE('**u**',_USTRING_)
+OutputDir         CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 1)
+  **u**
+csZipName         CSTRING(CZ_NAME_SIZE)
 TotalFiles        LONG
 CurrentFile       LONG
 FileUtility       ZipFileUtilitiesClass
@@ -240,9 +289,9 @@ IsFolder          BYTE
 Chosen            BYTE
 EndReached        BYTE(FALSE)         ! Every entry was handled
 SeenError         LONG                ! The error code that SELF.ErrorFile belongs to
-KeptFile          CSTRING(FILE:MaxFilePath+1)  ! First existing file kept because of UZ_OVERWRITE_FAIL
-StrayFile         CSTRING(FILE:MaxFilePath+1)  ! First old file that Windows renamed, and that did not get its name back
-UnusableName      CSTRING(FILE:MaxFilePath+1)  ! First entry that no pattern can choose
+KeptFile          CSTRING(CZ_NAME_SIZE)  ! First existing file kept because of UZ_OVERWRITE_FAIL
+StrayFile         CSTRING(CZ_NAME_SIZE)  ! First old file that Windows renamed, and that did not get its name back
+UnusableName      CSTRING(CZ_NAME_SIZE)  ! First entry that no pattern can choose
 UnusableCount     LONG
 MissingOrder      LONG                ! Place of the first record that is not in the ZIP
 i                 LONG,AUTO
@@ -261,6 +310,10 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
   Self.Errors.SetError('',CZ_Z_OK)
   SELF.CancelPressed = FALSE
   SELF.ErrorFile = ''
+  COMPILE('**u**',_USTRING_)
+  FileUtility.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+  FileUtility.StringUtils.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+  **u**
 
   FileBuffer &= NEW STRING(BufferSize)
 
@@ -403,6 +456,9 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
     Self.Errors.SetError(Method & ': An existing file is now [' & StrayFile & ']', CZ_ZIP_ERR_FILE_WRITE)
     SELF.ErrorFile = StrayFile
   END
+  COMPILE('**u**',_USTRING_)
+  uz_CutName(SELF.ErrorFile, SELF.ZipApi.Utf8Names)
+  **u**
 
   ! Prepare return value
   IF ClosingWindow = 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
@@ -721,11 +777,14 @@ CheckPatterns ROUTINE
 ZipReaderClass.HasAllEntries PROCEDURE(*CSTRING ZipPath)
 Writer            ZipWriterClass                               ! It knows how a directory is built
   CODE
+  COMPILE('**u**',_USTRING_)
+  Writer.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+  **u**
   RETURN Writer.CheckDirectory(ZipPath)
 
 ! CRC of an entry name, for finding it in a queue
 ZipReaderClass.NameHash PROCEDURE(*CSTRING EntryName)
-Buffer            STRING(FILE:MaxFilePath),AUTO
+Buffer            STRING(CZ_NAME_SIZE-1),AUTO
   CODE
   Buffer = EntryName
   RETURN SELF.ZipApi.crc32(0, Buffer, LEN(EntryName))
@@ -740,7 +799,13 @@ Middle            LONG,AUTO
 Chosen            BYTE(FALSE)
 i                 LONG,AUTO
   CODE
+  OMIT('**u**',_USTRING_)
   IF LEN(EntryName) = 0 OR LEN(EntryName) > FILE:MaxFilePath THEN RETURN FALSE.   ! Does not fit in a record
+  **u**
+  COMPILE('**u**',_USTRING_)
+  IF LEN(EntryName) = 0 THEN RETURN FALSE.
+  IF LEN(EntryName) > FILE:MaxFilePath AND uz_NameLen(EntryName, SELF.ZipApi.Utf8Names) > FILE:MaxFilePath THEN RETURN FALSE.
+  **u**
   Hash = SELF.NameHash(EntryName)
   Last = RECORDS(Names) + 1
   LOOP WHILE First < Last                                      ! Ends at the first record with this hash
@@ -872,7 +937,7 @@ ZipReaderClass.OpenErrorCode PROCEDURE()
 !--------------------------------------------------------------------
 ! GetEntryInfo - Gets the information and the name of the current entry
 !
-! The name is converted to the Windows code page. Everything that uses a name
+! The name is converted to the Windows code page, or to UTF-8 while ZipToolsWClass works. Everything that uses a name
 ! on this PC, the safety checks included, must use this one. Looking an entry up
 ! in the archive by name would need the stored bytes instead.
 !
@@ -910,7 +975,12 @@ Result            LONG,AUTO
   ELSE
     CodePage = CZ_CP_OEM
   END
+  OMIT('**u**',_USTRING_)
   IF NOT SELF.ZipApi.ConvertName(CodePage, CZ_CP_ACP, StoredName, EntryName) THEN RETURN CZ_ZIP_ERR_NAME.
+  **u**
+  COMPILE('**u**',_USTRING_)
+  IF NOT SELF.ZipApi.ConvertName(CodePage, CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_CP_UTF8, CZ_CP_ACP), StoredName, EntryName) THEN RETURN CZ_ZIP_ERR_NAME.
+  **u**
   ! A different length means the name contains a null character
   IF LEN(StoredName) <> FileInfo.size_filename
     EntryName = EntryName & '?'
@@ -944,8 +1014,11 @@ ZipReaderClass.EndsInSlash PROCEDURE(*CSTRING EntryName)
 !   TRUE if the entry is safe to extract, FALSE if it must be refused
 !--------------------------------------------------------------------
 ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath)
-RawPath           CSTRING(FILE:MaxFilePath+1)
-PartName          STRING(FILE:MaxFilePath)
+  COMPILE('**u**',_USTRING_)
+CodePage          ULONG,AUTO                      ! Of EntryName
+  **u**
+RawPath           CSTRING(CZ_NAME_SIZE)
+PartName          STRING(CZ_NAME_SIZE-1)
 OneChar           CSTRING(6)
 Converted         CSTRING(FILE:MaxFilePath*3+1)
 NameLen           LONG,AUTO
@@ -964,13 +1037,24 @@ i                 LONG,AUTO
   END
   IF NameStart > NameLen THEN RETURN TRUE.          ! Nothing to write
   ! Windows cannot open longer paths, and a truncated one is another file
+  OMIT('**u**',_USTRING_)
   IF LEN(OutputDir) + NameLen - NameStart + 1 >= FILE:MaxFilePath THEN RETURN FALSE.
+  **u**
+  COMPILE('**u**',_USTRING_)
+  CodePage = CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_CP_UTF8, CZ_CP_ACP)
+  IF uz_NameLen(OutputDir, SELF.ZipApi.Utf8Names) + uz_NameLen(EntryName[NameStart : NameLen], SELF.ZipApi.Utf8Names) >= FILE:MaxFilePath THEN RETURN FALSE.
+  **u**
   ! On a code page with characters of more than one byte, Windows turns a name with
   ! invalid bytes into another one: it can drop the last byte, for example, or see a
   ! second byte as a character of its own
   IF SELF.ZipApi.IsMultiByte()
     RawPath = EntryName[NameStart : NameLen]
+    OMIT('**u**',_USTRING_)
     IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
+    **u**
+    COMPILE('**u**',_USTRING_)
+    IF NOT SELF.ZipApi.ConvertName(CodePage, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
+    **u**
   END
 
   PartStart = NameStart
@@ -997,7 +1081,12 @@ i                 LONG,AUTO
           ! page, some with two bytes, so look at the character in code page 1252. Take it
           ! from EntryName: UPPER can change the second byte
           OneChar = EntryName[PartStart+3 : PartStart+LEN(CLIP(PartName))-1]
+          OMIT('**u**',_USTRING_)
           IF SELF.ZipApi.ConvertName(CZ_CP_ACP, 1252, OneChar, Converted) AND LEN(Converted) = 1
+          **u**
+          COMPILE('**u**',_USTRING_)
+          IF SELF.ZipApi.ConvertName(CodePage, 1252, OneChar, Converted) AND LEN(Converted) = 1
+          **u**
             IF INSTRING(Converted, '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
           END
         END
@@ -1054,7 +1143,15 @@ Answer            LONG,AUTO
     MoveFlags = UZ_MOVEFILE_REPLACE
   OF UZ_OVERWRITE_ASK
     SETCURSOR()
+    COMPILE('**u**',_USTRING_)
+    IF SELF.ZipApi.Utf8Names
+      Answer = MESSAGE(TOUNICODE('File already exists:|' & FilePath & '||Replace it?', CZ_CP_UTF8), 'Extract Files', ICON:Question, '&Yes|Yes to &all|&No|&Cancel', 3)
+    ELSE
+    **u**
     Answer = MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, '&Yes|Yes to &all|&No|&Cancel', 3)
+    COMPILE('**u**',_USTRING_)
+    END
+    **u**
     SETCURSOR(CURSOR:Wait)
     CASE Answer
     OF 1                                            ! Yes
@@ -1092,7 +1189,7 @@ Answer            LONG,AUTO
 !   rare case it is left under another name, which is then in MovedOldFile
 !--------------------------------------------------------------------
 ZipReaderClass.MoveIntoPlace PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags)
-BackupPath        CSTRING(FILE:MaxFilePath+1)
+BackupPath        CSTRING(CZ_NAME_SIZE)
 Handle            LONG,AUTO
 ErrorCode         LONG,AUTO
   CODE
@@ -1134,7 +1231,7 @@ ErrorCode         LONG,AUTO
 !   File handle, or CZ_INVALID_HANDLE_VALUE on failure
 !--------------------------------------------------------------------
 ZipReaderClass.CreateTempFile PROCEDURE(*CSTRING FilePath, *CSTRING TempPath)
-Folder            CSTRING(FILE:MaxFilePath+1)
+Folder            CSTRING(CZ_NAME_SIZE)
 Handle            LONG,AUTO
 Seed              LONG,AUTO
 i                 LONG,AUTO
@@ -1184,13 +1281,13 @@ ZipReaderClass.GetZipTotalBytes PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
 FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
-csZipName                   CSTRING(FILE:MaxFilePath+1)
+csZipName                   CSTRING(CZ_NAME_SIZE)
 TotalSize                   REAL
 EntrySize                   REAL
 FileInfo                    LIKE(UnzipFileInfoType)
 LastError                   LONG
-CurrentDir                  CSTRING(FILE:MaxFilePath+1)  ! Current directory
-AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP file
+CurrentDir                  CSTRING(CZ_NAME_SIZE)  ! Current directory
+AbsolutePath                CSTRING(CZ_NAME_SIZE)  ! Absolute path to ZIP file
 FileHandle                  LONG
   CODE
   Self.Trace('GetZipTotalBytes: Start') 
@@ -1287,11 +1384,11 @@ ZipReaderClass.GetZipFileCount PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
 FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
-csZipName                   CSTRING(FILE:MaxFilePath+1)
+csZipName                   CSTRING(CZ_NAME_SIZE)
 FileCount                   LONG
 LastError                   LONG
-CurrentDir                  CSTRING(FILE:MaxFilePath+1)  ! Current directory
-AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP file
+CurrentDir                  CSTRING(CZ_NAME_SIZE)  ! Current directory
+AbsolutePath                CSTRING(CZ_NAME_SIZE)  ! Absolute path to ZIP file
 FileHandle                        LONG
 FileInfo  LIKE(UnzipFileInfoType)
   CODE
@@ -1386,12 +1483,12 @@ ZipReaderClass.GetZipContents  PROCEDURE(*STRING ZipFileName, *ZipQueueType Cont
 unzFH                       LONG
 FileName                    CSTRING(65536),AUTO
 Result                      LONG,AUTO
-csZipName                   CSTRING(FILE:MaxFilePath+1)
+csZipName                   CSTRING(CZ_NAME_SIZE)
 FileInfo                    Like(UnzipFileInfoType)
-  
+
 LastError                   LONG
-CurrentDir                  CSTRING(FILE:MaxFilePath+1)  ! Current directory
-AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP file
+CurrentDir                  CSTRING(CZ_NAME_SIZE)  ! Current directory
+AbsolutePath                CSTRING(CZ_NAME_SIZE)  ! Absolute path to ZIP file
 FileHandle                  LONG
 
 FileInfoSplit               GROUP,OVER(FileInfo.DosDate)
@@ -1476,7 +1573,12 @@ i                           LONG,AUTO
      Self.Trace('GetZipContents: Processing entry: [' & FileName & ']') 
    
    ! A shortened name would be the name of another file
+    OMIT('**u**',_USTRING_)
     IF LEN(FileName) >= SIZE(ContentsQueue.ZipFileName)
+    **u**
+    COMPILE('**u**',_USTRING_)
+    IF LEN(FileName) > FILE:MaxFilePath AND uz_NameLen(FileName, SELF.ZipApi.Utf8Names) > FILE:MaxFilePath
+    **u**
       Self.Errors.SetError('GetZipContents: Entry name is too long [' & FileName & ']', CZ_ZIP_ERR_NAME)
       Result = SELF.ZipApi.unzGoToNextFile(unzFH)
       CYCLE

@@ -215,7 +215,14 @@ TargetSize ULONG             ! Target size for this thread
   Self.Writer &= NEW ZipWriterClass
   Self.ZipApi &= NEW ZipApiWrapper
   Self.StringUtils &= NEW ZipStringUtilsClass
-  
+  COMPILE('**u**',_USTRING_)
+  ! Names are in UTF-8 while ZipToolsWClass works
+  Self.ZipApi.Utf8Names = zipBase.ZipApi.Utf8Names
+  Self.StringUtils.ZipApi.Utf8Names = zipBase.ZipApi.Utf8Names
+  Self.Writer.ZipApi.Utf8Names = zipBase.ZipApi.Utf8Names
+  Self.Writer.StringUtils.ZipApi.Utf8Names = zipBase.ZipApi.Utf8Names
+  **u**
+
   ! Copy options from the base class
   Self.Options.ZipName = zipBase.Options.ZipName
   Self.Options.Threads = zipBase.Options.Threads

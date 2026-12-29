@@ -48,6 +48,18 @@
               cz_deflateEnd(LONG strm),LONG,PROC,PASCAL,RAW,DLL(_fp_)
               cz_crc32(ULONG crc, LONG buf, ULONG len),ULONG,PASCAL,RAW,DLL(_fp_)
               cz_NormalizeString(LONG NormForm, LONG lpSrcString, LONG cwSrcLength, LONG lpDstString, LONG cwDstLength),LONG,PASCAL,RAW,DLL(_fp_)
+  COMPILE('**u**',_USTRING_)
+!================================================================
+! To open a ZIP with a UTF-8 name: file functions of Windows (ucrtbase.dll), and
+! the functions of the ZIP DLL that take them
+!================================================================
+              cz_zipOpen2_64(LONG pathname, LONG appendmode, LONG globalcomment, LONG filefuncs),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_unzOpen2_64(LONG pathname, LONG filefuncs),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_wfopen(LONG filename, LONG mode),LONG,C,RAW,DLL(_fp_)
+              cz_fread(LONG buffer, LONG itemsize, LONG itemcount, LONG stream),LONG,C,RAW,DLL(_fp_)
+              cz_fwrite(LONG buffer, LONG itemsize, LONG itemcount, LONG stream),LONG,C,RAW,DLL(_fp_)
+              cz_fseeki64(LONG stream, LONG offsetlow, LONG offsethigh, LONG origin),LONG,C,RAW,DLL(_fp_)
+  **u**
             END
 
 
@@ -97,8 +109,30 @@
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
               cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
               cz_GetProcAddress(ulong hModule, *cstring lpProcName), ulong, pascal, raw, name('GetProcAddress'), dll(1)
+  COMPILE('**u**',_USTRING_)
+              cz_CreateFileW(LONG lpFileName, ULONG dwDesiredAccess, ULONG dwShareMode, <*?>, ULONG dwCreationDisposition, ULONG dwFlagsAndAttributes, UNSIGNED hTemplateFile),LONG,PASCAL,RAW,NAME('CreateFileW')
+              cz_CreateDirectoryW(LONG lpPathName, LONG lpSecurityAttributes),BOOL,PASCAL,RAW,NAME('CreateDirectoryW')
+              cz_DeleteFileW(LONG lpFileName),BOOL,PASCAL,RAW,NAME('DeleteFileW')
+              cz_GetFileAttributesW(LONG lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesW')
+              cz_ReplaceFileW(LONG lpReplacedFileName, LONG lpReplacementFileName, LONG lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileW')
+              cz_MoveFileExW(LONG lpExistingFileName, LONG lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExW')
+              cz_GetFullPathNameW(LONG lpFileName, ULONG nBufferLength, LONG lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameW')
+              cz_GetCurrentDirectoryW(ULONG nBufferLength, LONG lpBuffer),ULONG,PASCAL,RAW,NAME('GetCurrentDirectoryW')
+              cz_OutputDebugStringW(LONG lpOutputString),PASCAL,RAW,NAME('OutputDebugStringW')
+  **u**
             END
-            
+  COMPILE('**u**',_USTRING_)
+            cz_ToWide(*CSTRING Utf8Name, *STRING WideName),BYTE
+            cz_FromWide(*STRING WideName, *CSTRING Utf8Name),BYTE
+            cz_Utf8CharLen(*CSTRING AnyText, LONG Pos),LONG
+            cz_Utf8UpperCase(*CSTRING AnyName)
+            cz_OpenByName(*CSTRING ZipFileName, LONG appendmode, BYTE reading),LONG
+            cz_cbOpen(LONG opaque, LONG filename, LONG mode),LONG,C,NAME('cz_cbOpen')
+            cz_cbRead(LONG opaque, LONG stream, LONG buffer, LONG size),LONG,C,NAME('cz_cbRead')
+            cz_cbWrite(LONG opaque, LONG stream, LONG buffer, LONG size),LONG,C,NAME('cz_cbWrite')
+            cz_cbSeek(LONG opaque, LONG stream, LONG offsetlow, LONG offsethigh, LONG origin),LONG,C,NAME('cz_cbSeek')
+  **u**
+
           END
 
   INCLUDE('ZipApiWrapper.inc'),ONCE
@@ -139,6 +173,20 @@ fp_crc32  UNSIGNED,NAME('cz_crc32')
 
 hNormaliz     unsigned
 fp_NormalizeString    UNSIGNED,NAME('cz_NormalizeString')
+
+  COMPILE('**u**',_USTRING_)
+hUcrt         unsigned
+fp_zipOpen2_64    UNSIGNED,NAME('cz_zipOpen2_64')
+fp_unzOpen2_64    UNSIGNED,NAME('cz_unzOpen2_64')
+fp_wfopen     UNSIGNED,NAME('cz_wfopen')
+fp_fread      UNSIGNED,NAME('cz_fread')
+fp_fwrite     UNSIGNED,NAME('cz_fwrite')
+fp_fseeki64   UNSIGNED,NAME('cz_fseeki64')
+fp_ftelli64   UNSIGNED                       ! These three are only passed on to the ZIP DLL
+fp_fclose     UNSIGNED
+fp_ferror     UNSIGNED
+Utf8Bound     BYTE                           ! TRUE if all of these were found
+  **u**
 
 !================================================================
 ! Binding guard. The handles and pointers above are shared by every thread in
@@ -194,6 +242,9 @@ CoreResult    LONG,AUTO
 DllName   CSTRING(20)
 
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF LibsBound THEN DO CheckUtf8.
+  **u**
   IF LibsBound THEN RETURN LEVEL:Benign.
 
   ! Still NULL only when a global object is constructed before BindLockInit;
@@ -204,6 +255,9 @@ DllName   CSTRING(20)
   BindLock.Wait()
   IF LibsBound                           ! another thread bound them while we waited
     BindLock.Release()
+    COMPILE('**u**',_USTRING_)
+    DO CheckUtf8
+    **u**
     RETURN LEVEL:Benign
   END
 
@@ -224,7 +278,38 @@ DllName   CSTRING(20)
     Self.SetError('LoadLibs: zlibwapi.dll or a zlib function is missing', CZ_ZIP_ERR_DLL)
   END
   BindLock.Release()
+  COMPILE('**u**',_USTRING_)
+  IF Result = LEVEL:Benign THEN DO CheckUtf8.
+  **u**
   RETURN Result
+
+  COMPILE('**u**',_USTRING_)
+! Only names in UTF-8 need these functions: without them ZipToolsClass still works
+CheckUtf8 ROUTINE
+  IF Self.Utf8Names AND NOT Utf8Bound
+    Self.SetError('LoadLibs: a function for UTF-8 names is missing', CZ_ZIP_ERR_DLL)
+    RETURN LEVEL:Notify
+  END
+
+BindUtf8 ROUTINE
+  IF hUcrt = 0
+    DllName = 'ucrtbase.dll'             ! msvcrt.dll does not have _ftelli64
+    hUcrt = cz_LoadLibrary(DllName)
+  END
+  CoreResult = CHOOSE(hUcrt <> 0, LEVEL:Benign, LEVEL:Notify)
+  IF CoreResult = LEVEL:Benign
+    CoreResult = Self.BindFunc(fp_wfopen,      hUcrt, '_wfopen', CoreResult)
+    CoreResult = Self.BindFunc(fp_fread,       hUcrt, 'fread', CoreResult)
+    CoreResult = Self.BindFunc(fp_fwrite,      hUcrt, 'fwrite', CoreResult)
+    CoreResult = Self.BindFunc(fp_fseeki64,    hUcrt, '_fseeki64', CoreResult)
+    CoreResult = Self.BindFunc(fp_ftelli64,    hUcrt, '_ftelli64', CoreResult)
+    CoreResult = Self.BindFunc(fp_fclose,      hUcrt, 'fclose', CoreResult)
+    CoreResult = Self.BindFunc(fp_ferror,      hUcrt, 'ferror', CoreResult)
+    CoreResult = Self.BindFunc(fp_zipOpen2_64, hZlibWapi, 'zipOpen2_64', CoreResult)
+    CoreResult = Self.BindFunc(fp_unzOpen2_64, hZlibWapi, 'unzOpen2_64', CoreResult)
+  END
+  Utf8Bound = CHOOSE(CoreResult = LEVEL:Benign, TRUE, FALSE)
+  **u**
 
 BindAll ROUTINE
   ! ---------------- ZIP API (minizip functions, always in zlibwapi.dll)
@@ -284,6 +369,9 @@ BindAll ROUTINE
   IF hNormaliz <> 0
     Self.BindFunc(fp_NormalizeString, hNormaliz, 'NormalizeString', Result)
   END
+  COMPILE('**u**',_USTRING_)
+  DO BindUtf8
+  **u**
 
 
 !-------------------------------
@@ -360,6 +448,9 @@ ProcAddr LONG
 ZipApiWrapper.zipOpen PROCEDURE(*CSTRING ZipFileName, LONG appendmode)
   CODE
   IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
+  COMPILE('**u**',_USTRING_)
+  IF Self.Utf8Names THEN RETURN cz_OpenByName(ZipFileName, appendmode, FALSE).
+  **u**
   IF fp_zipOpen64 <> 0 THEN RETURN cz_zipOpen64(ZipFileName, appendmode).    ! for archives over 4 GB
   RETURN cz_zipOpen(ZipFileName, appendmode)
 
@@ -542,7 +633,7 @@ TracezipOpenNewFileInZip3Error    Routine
 !
 ! Parameters:
 !   zipFile        - Handle from zipOpen
-!   filename       - Entry name in the Windows code page
+!   filename       - Entry name in the Windows code page, or in UTF-8 if Utf8Names is set
 !   zipfi          - Date and attributes
 !   method, level  - Compression method and level
 !   password       - Blank for no encryption
@@ -565,7 +656,12 @@ RetValue                        LONG,AUTO
   CODE
   IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
   IF zip64 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_DLL.
+  OMIT('**u**',_USTRING_)
   IF NOT SELF.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, filename, StoredName) THEN RETURN CZ_ZIP_ERR_NAME.
+  **u**
+  COMPILE('**u**',_USTRING_)
+  IF NOT SELF.ConvertName(CHOOSE(SELF.Utf8Names = TRUE, CZ_CP_UTF8, CZ_CP_ACP), CZ_CP_UTF8, filename, StoredName) THEN RETURN CZ_ZIP_ERR_NAME.
+  **u**
   IF NOT SELF.IsAscii(StoredName)
     ! Without the flag the name would be read as something else
     IF fp_zipOpenNewFileInZip4 = 0 AND fp_zipOpenNewFileInZip4_64 = 0 THEN RETURN CZ_ZIP_ERR_NAME.
@@ -613,7 +709,13 @@ ComposedLen                 LONG,AUTO
 IsExact                     BYTE(TRUE)
   CODE
   Dest = ''
+  OMIT('**u**',_USTRING_)
   IF FromCodePage = ToCodePage OR SELF.IsAscii(Source)
+  **u**
+  COMPILE('**u**',_USTRING_)
+  ! Between UTF-8 and UTF-8 the name is still checked, and changed to the usual form
+  IF (FromCodePage = ToCodePage AND NOT (SELF.Utf8Names AND ToCodePage = CZ_CP_UTF8)) OR SELF.IsAscii(Source)
+  **u**
     IF LEN(Source) >= SIZE(Dest) THEN RETURN FALSE.
     Dest = Source
     RETURN TRUE
@@ -675,6 +777,9 @@ i                       LONG,AUTO
 ZipApiWrapper.unzOpen PROCEDURE(*CSTRING ZipFileName)
   CODE
   IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
+  COMPILE('**u**',_USTRING_)
+  IF Self.Utf8Names THEN RETURN cz_OpenByName(ZipFileName, 0, TRUE).
+  **u**
   RETURN cz_unzOpen(ZipFileName)
 
 ZipApiWrapper.unzClose    PROCEDURE(LONG unzFile)
@@ -857,8 +962,19 @@ ZipApiWrapper.crc32   PROCEDURE(ULONG crc, *STRING buf, ULONG len)
 !--------------------------------------------------------------------
 ! WINDOWS API wrapper methods
 !--------------------------------------------------------------------
+! With Utf8Names set, file names are UTF-8 and the Unicode functions of Windows are used.
+! A name that is not valid UTF-8 fails like a file that is not there
 ZipApiWrapper.CreateFile  PROCEDURE(*CSTRING lpFileName, ULONG dwDesiredAccess, ULONG dwShareMode, <*? lpSecurityAttributes>, ULONG dwCreationDisposition, ULONG dwFlagsAndAttributes, UNSIGNED hTemplateFile)
+  COMPILE('**u**',_USTRING_)
+WideName                    STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpFileName, WideName) THEN RETURN CZ_INVALID_HANDLE_VALUE.
+    RETURN cz_CreateFileW(ADDRESS(WideName), dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
+  END
+  **u**
   RETURN cz_CreateFile(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
 
 ZipApiWrapper.WriteFile   PROCEDURE(UNSIGNED hFile, *STRING lpBuffer, ULONG nNumberOfBytesToWrite, *ULONG lpNumberOfBytesWritten, <*? lpOverlapped>)
@@ -888,11 +1004,29 @@ ZipApiWrapper.GetLastError    PROCEDURE()
   RETURN cz_GetLastError()
 
 ZipApiWrapper.CreateDirectory PROCEDURE(*CSTRING lpPathName)
+  COMPILE('**u**',_USTRING_)
+WideName                        STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpPathName, WideName) THEN RETURN FALSE.
+    RETURN cz_CreateDirectoryW(ADDRESS(WideName), CZ_NULL)
+  END
+  **u**
   RETURN cz_CreateDirectory(ADDRESS(lpPathName), CZ_NULL)
 
 ZipApiWrapper.DeleteFile  PROCEDURE(*CSTRING lpFileName)
+  COMPILE('**u**',_USTRING_)
+WideName                    STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpFileName, WideName) THEN RETURN FALSE.
+    RETURN cz_DeleteFileW(ADDRESS(WideName))
+  END
+  **u**
   RETURN cz_DeleteFile(lpFileName)
 
 ! Sets the modified date of an open file from a ZIP (DOS) date and time, which
@@ -936,20 +1070,68 @@ wMilliseconds                     USHORT
 
 ! Returns the file attributes, or -1 if the file does not exist
 ZipApiWrapper.GetFileAttributes   PROCEDURE(*CSTRING lpFileName)
+  COMPILE('**u**',_USTRING_)
+WideName                            STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpFileName, WideName) THEN RETURN -1.
+    RETURN cz_GetFileAttributesW(ADDRESS(WideName))
+  END
+  **u**
   RETURN cz_GetFileAttributes(lpFileName)
 
 ZipApiWrapper.ReplaceFile PROCEDURE(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags)
+  COMPILE('**u**',_USTRING_)
+WideReplaced                STRING(CZ_NAME_SIZE * 2),AUTO
+WideReplacement             STRING(CZ_NAME_SIZE * 2),AUTO
+WideBackup                  STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpReplacedFileName, WideReplaced) THEN RETURN FALSE.
+    IF NOT cz_ToWide(lpReplacementFileName, WideReplacement) THEN RETURN FALSE.
+    IF NOT cz_ToWide(lpBackupFileName, WideBackup) THEN RETURN FALSE.
+    RETURN cz_ReplaceFileW(ADDRESS(WideReplaced), ADDRESS(WideReplacement), ADDRESS(WideBackup), dwReplaceFlags, CZ_NULL, CZ_NULL)
+  END
+  **u**
   RETURN cz_ReplaceFile(lpReplacedFileName, lpReplacementFileName, lpBackupFileName, dwReplaceFlags, CZ_NULL, CZ_NULL)
 
 ZipApiWrapper.MoveFileEx  PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags)
+  COMPILE('**u**',_USTRING_)
+WideExisting                STRING(CZ_NAME_SIZE * 2),AUTO
+WideNew                     STRING(CZ_NAME_SIZE * 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpExistingFileName, WideExisting) THEN RETURN FALSE.
+    IF NOT cz_ToWide(lpNewFileName, WideNew) THEN RETURN FALSE.
+    RETURN cz_MoveFileExW(ADDRESS(WideExisting), ADDRESS(WideNew), dwFlags)
+  END
+  **u**
   RETURN cz_MoveFileEx(lpExistingFileName, lpNewFileName, dwFlags)
 
 ! Returns the full path length; 0 or a value >= SIZE(lpBuffer) means failure
 ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
+  COMPILE('**u**',_USTRING_)
+WideName                        STRING(CZ_NAME_SIZE * 2),AUTO
+WidePath                        STRING(FILE:MaxFilePath * 2 + 2),AUTO
+WideLen                         ULONG,AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    IF NOT cz_ToWide(lpFileName, WideName) THEN RETURN 0.
+    WideLen = cz_GetFullPathNameW(ADDRESS(WideName), FILE:MaxFilePath + 1, ADDRESS(WidePath), CZ_NULL)
+    IF WideLen = 0 THEN RETURN 0.
+    IF WideLen > FILE:MaxFilePath THEN RETURN SIZE(lpBuffer).        ! The path is too long
+    IF NOT cz_FromWide(WidePath, lpBuffer) THEN RETURN 0.
+    RETURN LEN(lpBuffer)
+  END
+  **u**
   RETURN cz_GetFullPathName(lpFileName, SIZE(lpBuffer), lpBuffer, CZ_NULL)
 
 !--------------------------------------------------------------------
@@ -970,6 +1152,12 @@ CharLen                     LONG,AUTO
 WideLen                     LONG,AUTO
 i                           LONG(1)
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    cz_Utf8UpperCase(AnyName)
+    RETURN
+  END
+  **u**
   NameLen = LEN(AnyName)
   LOOP WHILE i <= NameLen
     CharLen = 1
@@ -1020,6 +1208,9 @@ LeadByte                      STRING(12)
 Padding                       STRING(2)
                             END
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names THEN RETURN TRUE.
+  **u**
   IF NOT cz_GetCPInfo(CZ_CP_ACP, ADDRESS(CodePageInfo)) THEN RETURN TRUE.    ! Not known: be strict
   RETURN CHOOSE(CodePageInfo.MaxCharSize > 1, TRUE, FALSE)
 
@@ -1042,6 +1233,9 @@ ZipApiWrapper.IsCharStart PROCEDURE(STRING AnyText, LONG Pos)
 i                       LONG,AUTO
   CODE
   IF VAL(AnyText[Pos]) < 40h THEN RETURN TRUE.
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names THEN RETURN CHOOSE(BAND(VAL(AnyText[Pos]), 0C0h) <> 80h, TRUE, FALSE).
+  **u**
   i = Pos - 1
   LOOP WHILE i > 0
     IF VAL(AnyText[i]) < 81h THEN BREAK.             ! Never a first byte: no need to ask Windows
@@ -1086,6 +1280,9 @@ First                   LONG,AUTO
 CharLen                 LONG(1)
 i                       LONG,AUTO
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names THEN RETURN Pos + cz_Utf8CharLen(AnyText, Pos).
+  **u**
   First = VAL(AnyText[Pos])
   IF First < 80h THEN RETURN Pos + 1.
   IF cz_IsDBCSLeadByte(First)
@@ -1103,7 +1300,18 @@ i                       LONG,AUTO
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG
+  COMPILE('**u**',_USTRING_)
+WidePath                            STRING(FILE:MaxFilePath * 2 + 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names
+    RetValue = cz_GetCurrentDirectoryW(FILE:MaxFilePath + 1, ADDRESS(WidePath))
+    IF RetValue = 0 OR RetValue > FILE:MaxFilePath THEN RETURN 0.
+    IF NOT cz_FromWide(WidePath, lpBuffer) THEN RETURN 0.
+    RETURN LEN(lpBuffer)
+  END
+  **u**
   RetValue = cz_GetCurrentDirectory(nBufferLength, lpBuffer)
   IF RetValue = 0  !Is this an error?
     SELF.Trace('ZipApiWrapper: GetCurrentDirectory error')
@@ -1111,7 +1319,16 @@ RetValue                            ULONG
   RETURN RetValue
 
 ZipApiWrapper.ODS PROCEDURE(*CSTRING lpOutputString)
+  COMPILE('**u**',_USTRING_)
+WideText            STRING(LEN(lpOutputString) * 2 + 2),AUTO
+  **u**
   CODE
+  COMPILE('**u**',_USTRING_)
+  IF SELF.Utf8Names AND cz_ToWide(lpOutputString, WideText)
+    cz_OutputDebugStringW(ADDRESS(WideText))
+    RETURN
+  END
+  **u**
   cz_ODS(lpOutputString)
 
 ! ThreadID must be a Windows handle, not a Clarion thread number (THREAD()).
@@ -1195,5 +1412,119 @@ cmsg                    CSTRING(LEN(CLIP(pmsg)) + 1)
   ! Only log if debug mode is on
   COMPILE('TraceOn',CZ_TRACEON=1)
   CMsg = pmsg
-  SELF.ODS(CMsg)  
+  SELF.ODS(CMsg)
   !TraceOn
+
+  COMPILE('**u**',_USTRING_)
+!--------------------------------------------------------------------
+! Names in UTF-8, for ZipToolsWClass
+!--------------------------------------------------------------------
+! UTF-8 to UTF-16 with a null at the end. FALSE if the name is not valid or does not fit
+cz_ToWide PROCEDURE(*CSTRING Utf8Name, *STRING WideName)
+  CODE
+  ! 8 = MB_ERR_INVALID_CHARS
+  RETURN CHOOSE(cz_MultiByteToWideChar(CZ_CP_UTF8, 8, ADDRESS(Utf8Name), -1, ADDRESS(WideName), SIZE(WideName) / 2) > 0, TRUE, FALSE)
+
+! UTF-16 that ends in a null to UTF-8. FALSE, and a blank name, if it is not valid or does not fit
+cz_FromWide PROCEDURE(*STRING WideName, *CSTRING Utf8Name)
+  CODE
+  ! 80h = WC_ERR_INVALID_CHARS
+  IF cz_WideCharToMultiByte(CZ_CP_UTF8, 80h, ADDRESS(WideName), -1, ADDRESS(Utf8Name), SIZE(Utf8Name), CZ_NULL, CZ_NULL) > 0 THEN RETURN TRUE.
+  Utf8Name = ''
+  RETURN FALSE
+
+! Number of bytes of the character that starts at Pos; 1 for a byte that does not start a valid one
+cz_Utf8CharLen PROCEDURE(*CSTRING AnyText, LONG Pos)
+First           LONG,AUTO
+CharLen         LONG,AUTO
+i               LONG,AUTO
+  CODE
+  First = VAL(AnyText[Pos])
+  IF First < 0C2h THEN RETURN 1.
+  CharLen = CHOOSE(First < 0E0h, 2, CHOOSE(First < 0F0h, 3, 4))
+  LOOP i = 1 TO CharLen - 1                      ! Stops at the end of the text: a null does not match
+    IF BAND(VAL(AnyText[Pos + i]), 0C0h) <> 80h THEN RETURN 1.
+  END
+  RETURN CharLen
+
+! Part of UpperCase. The few letters whose capital has another length in UTF-8 stay as they are
+cz_Utf8UpperCase PROCEDURE(*CSTRING AnyName)
+Wide            STRING(4),AUTO                   ! One character in UTF-16
+Capital         STRING(4),AUTO
+NameLen         LONG,AUTO
+CharLen         LONG,AUTO
+WideLen         LONG,AUTO
+i               LONG(1)
+  CODE
+  NameLen = LEN(AnyName)
+  LOOP WHILE i <= NameLen
+    CharLen = 1
+    CASE VAL(AnyName[i])
+    OF 97 TO 122                                 ! a to z
+      AnyName[i] = CHR(VAL(AnyName[i]) - 32)
+    OF 0C2h TO 0F4h
+      CharLen = cz_Utf8CharLen(AnyName, i)
+      WideLen = cz_MultiByteToWideChar(CZ_CP_UTF8, 8, ADDRESS(AnyName) + i - 1, CharLen, ADDRESS(Wide), 2)
+      IF WideLen > 0
+        cz_CharUpperBuff(ADDRESS(Wide), WideLen)
+        IF cz_WideCharToMultiByte(CZ_CP_UTF8, 0, ADDRESS(Wide), WideLen, ADDRESS(Capital), SIZE(Capital), CZ_NULL, CZ_NULL) = CharLen
+          AnyName[i : i+CharLen-1] = Capital[1 : CharLen]
+        END
+      END
+    END
+    i += CharLen
+  END
+
+! Part of zipOpen and unzOpen: they only take names in the Windows code page. The file
+! is opened here, and the ZIP DLL gets functions that read and write it. The DLL closes
+! it, also when it cannot use the ZIP. Returns the handle, or 0
+cz_OpenByName PROCEDURE(*CSTRING ZipFileName, LONG appendmode, BYTE reading)
+WideName        STRING(CZ_NAME_SIZE * 2),AUTO
+WideMode        STRING(8),AUTO
+FileFuncs       GROUP                            ! zlib_filefunc64_def; the DLL copies it
+OpenFunc          LONG
+ReadFunc          LONG
+WriteFunc         LONG
+TellFunc          LONG
+SeekFunc          LONG
+CloseFunc         LONG
+ErrorFunc         LONG
+Opaque            LONG
+                END
+  CODE
+  IF NOT cz_ToWide(ZipFileName, WideName) THEN RETURN 0.
+  IF reading
+    WideMode = 'r<0>b<0><0><0>'
+  ELSIF appendmode = CZ_ZIP_APPEND_STATUS_CREATE
+    WideMode = 'w<0>b<0><0><0>'
+  ELSE
+    WideMode = 'r<0>+<0>b<0><0><0>'
+  END
+  FileFuncs.Opaque = cz_wfopen(ADDRESS(WideName), ADDRESS(WideMode))
+  IF FileFuncs.Opaque = 0 THEN RETURN 0.
+  FileFuncs.OpenFunc  = ADDRESS(cz_cbOpen)
+  FileFuncs.ReadFunc  = ADDRESS(cz_cbRead)
+  FileFuncs.WriteFunc = ADDRESS(cz_cbWrite)
+  FileFuncs.SeekFunc  = ADDRESS(cz_cbSeek)
+  FileFuncs.TellFunc  = fp_ftelli64
+  FileFuncs.CloseFunc = fp_fclose
+  FileFuncs.ErrorFunc = fp_ferror
+  IF reading THEN RETURN cz_unzOpen2_64(ADDRESS(ZipFileName), ADDRESS(FileFuncs)).
+  RETURN cz_zipOpen2_64(ADDRESS(ZipFileName), appendmode, CZ_NULL, ADDRESS(FileFuncs))
+
+cz_cbOpen PROCEDURE(LONG opaque, LONG filename, LONG mode)
+  CODE
+  RETURN opaque                                  ! The file is open already
+
+cz_cbRead PROCEDURE(LONG opaque, LONG stream, LONG buffer, LONG size)
+  CODE
+  RETURN cz_fread(buffer, 1, size, stream)
+
+cz_cbWrite PROCEDURE(LONG opaque, LONG stream, LONG buffer, LONG size)
+  CODE
+  RETURN cz_fwrite(buffer, 1, size, stream)
+
+cz_cbSeek PROCEDURE(LONG opaque, LONG stream, LONG offsetlow, LONG offsethigh, LONG origin)
+  CODE
+  RETURN cz_fseeki64(stream, offsetlow, offsethigh, origin)
+  **u**

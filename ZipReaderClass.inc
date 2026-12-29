@@ -17,22 +17,22 @@
 
 ! Files written by the current ExtractZipFile or ExtractFiles call
 UnzipWrittenQueueType QUEUE,TYPE
-FileKey                 CSTRING(FILE:MaxFilePath+1)    ! Full path in upper case
+FileKey                 CSTRING(CZ_NAME_SIZE)          ! Full path in upper case
                       END
 
 ! Files to extract, for ExtractFiles with a queue
 UnzipNameQueueType    QUEUE,TYPE
 Hash                    ULONG                          ! CRC of the name. The queue is sorted by this
-Name                    CSTRING(FILE:MaxFilePath+1)
+Name                    CSTRING(CZ_NAME_SIZE)
 Order                   LONG                           ! Place in the queue of the caller
 Found                   BYTE
                       END
 
 ! Files to extract, for ExtractFiles with a pattern
 UnzipPatternQueueType QUEUE,TYPE
-Pattern                 CSTRING(FILE:MaxFilePath+2)    ! In upper case, with / and without a leading slash
+Pattern                 CSTRING(CZ_NAME_SIZE+1)        ! In upper case, with / and without a leading slash
 Scope                   BYTE                           ! What it is compared with: one of the UZ_SCOPE equates
-Original                CSTRING(FILE:MaxFilePath+1)    ! As the caller wrote it
+Original                CSTRING(CZ_NAME_SIZE)          ! As the caller wrote it
 Found                   BYTE
                       END
 
@@ -45,8 +45,8 @@ Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
 UnzipOptions     LIKE(UnzipOptionsType)
 Owner            &ZipToolsClass  ! For the library itself: set while ZipToolsClass extracts or tests, is asked whether to stop
-ErrorFile        CSTRING(FILE:MaxFilePath+1)  ! After ExtractZipFile, ExtractFiles and TestZipFile: the entry, file or pattern the error code is about, blank if none
-MovedOldFile     CSTRING(FILE:MaxFilePath+1)  ! For the library itself: set by MoveIntoPlace if the old file is left under this name
+ErrorFile        CSTRING(CZ_NAME_SIZE)  ! After ExtractZipFile, ExtractFiles and TestZipFile: the entry, file or pattern the error code is about, blank if none
+MovedOldFile     CSTRING(CZ_NAME_SIZE)  ! For the library itself: set by MoveIntoPlace if the old file is left under this name
 CancelPressed    BYTE,PRIVATE    ! The Cancel button was pressed; only used without Owner
 
 ! Constructor and Destructor

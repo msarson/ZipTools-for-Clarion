@@ -34,17 +34,17 @@ RawBuf              &STRING     ! No longer used, always NULL
 RawCap              ULONG       ! No longer used
 CompBuf             &STRING     ! Buffer for file data, allocated for the first file
 CompCap             ULONG       ! Capacity of CompBuf
-ErrorFile           CSTRING(FILE:MaxFilePath+1)  ! The file the error code is about
+ErrorFile           CSTRING(CZ_NAME_SIZE)  ! The file the error code is about
 StartIdx            LONG        ! Start index for this thread's file slice
 EndIdx              LONG        ! End index for this thread's file slice
 SourceQueue         &ZipQueueType       ! Reference to the source file queue
-BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder path for relative paths in ZIP
+BaseFolder      CSTRING(CZ_NAME_SIZE)  ! Base folder path for relative paths in ZIP
 Options         LIKE(ZipOptionsType)
 FilesDone           LONG        ! Files handled so far, including failed ones (for the progress bar)
 CancelFlag          &LONG       ! Not 0 = stop as soon as possible. NULL if the operation cannot be cancelled
 Ran                 BYTE        ! TRUE once the thread runs and has everything it needs
 Stopped             BYTE        ! TRUE if the thread stopped because of CancelFlag and left files out
-CutFile             CSTRING(FILE:MaxFilePath+1)  ! The file whose entry was cut short by that, blank if none
+CutFile             CSTRING(CZ_NAME_SIZE)  ! The file whose entry was cut short by that, blank if none
 Finished            BYTE        ! TRUE once the thread will never touch this object again: only then may it be disposed
 
 ! Constructor and Destructor
