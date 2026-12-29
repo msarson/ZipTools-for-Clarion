@@ -169,9 +169,10 @@ ZipToolsClass.Reset    PROCEDURE()
  SELF.Options.ShowProgress = TRUE    ! Show progress window by default
  SELF.Options.Overwrite = CZ_ZIP_OVERWRITE_ASK  ! Ask before overwriting
  
- ! Clear base folder and comment
+ ! Clear base folder, comment and the file of the last error
  SELF.BaseFolder = ''
  SELF.Comment = ''
+ SELF.ErrorFile = ''
 
 !--------------------------------------------------------------------
 ! ExtractZipFile - Extracts all files from a ZIP file to a folder
@@ -284,12 +285,12 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
   Self.Errors.SetError('CreateZipFile: Start', CZ_Z_OK)
+  Self.ErrorFile = ''
   IF Self.ZipApi.LoadLibs() <> LEVEL:Benign          ! before anything is asked or created
     Self.Errors.SetError('CreateZipFile: DLL not available', CZ_ZIP_ERR_DLL)
     RETURN 1
   END
   Self.Options = Options
-  Self.ErrorFile = ''
   ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
   IF Self.Options.Threads < 1
     ThreadCount = 1
@@ -821,7 +822,7 @@ FileExt                CSTRING(10)  ! For storing file extension
         ELSE
           DO ChooseCompression
           IF ThreadContext.CompBuf &= NULL           ! one buffer, used for every file of this worker
-            ThreadContext.CompBuf &= NEW STRING(4194304)
+            ThreadContext.CompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE)
             IF ThreadContext.CompBuf &= NULL
               Result = CZ_ZIP_ERR_ALLOC
             ELSE
