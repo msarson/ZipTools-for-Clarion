@@ -70,7 +70,10 @@
               cz_SetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('SetFileTime')
               cz_GetFileSizeEx(LONG hFile, LONG lpFileSize),BOOL,PASCAL,RAW,NAME('GetFileSizeEx')
               cz_SetFilePointer(LONG hFile, LONG lDistance, LONG lpDistanceHigh, ULONG dwMoveMethod),LONG,PASCAL,RAW,NAME('SetFilePointer')
-              cz_GetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
+              cz_SetFilePointerEx(LONG hFile, ULONG lDistanceLow, LONG lDistanceHigh, LONG lpNewPosition, ULONG dwMoveMethod),BOOL,PASCAL,RAW,NAME('SetFilePointerEx')
+              cz_SetEndOfFile(LONG hFile),BOOL,PASCAL,RAW,NAME('SetEndOfFile')
+              cz_GetFileInformationByHandle(LONG hFile, LONG lpFileInformation),BOOL,PASCAL,RAW,NAME('GetFileInformationByHandle')
+              cz_GetFileTime(LONG hFile,LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
               cz_SystemTimeToTzSpecificLocalTime(LONG lpTimeZone, LONG lpUniversalTime, LONG lpLocalTime),BOOL,PASCAL,RAW,NAME('SystemTimeToTzSpecificLocalTime')
               cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
@@ -1095,6 +1098,36 @@ High                              ULONG
 ZipApiWrapper.RewindFile  PROCEDURE(LONG hFile)
   CODE
   RETURN CHOOSE(cz_SetFilePointer(hFile, 0, CZ_NULL, 0) = 0, TRUE, FALSE)
+
+! Moves to a position in an open file, counted from 0, also above 4 GB. Returns FALSE on failure
+ZipApiWrapper.SeekFile    PROCEDURE(LONG hFile, REAL Position)
+High                        LONG,AUTO
+Low                         ULONG,AUTO
+  CODE
+  High = INT(Position / 4294967296.0)
+  Low  = Position - High * 4294967296.0
+  RETURN CHOOSE(cz_SetFilePointerEx(hFile, Low, High, CZ_NULL, 0) <> 0, TRUE, FALSE)
+
+! Ends an open file at the current position. Returns FALSE on failure
+ZipApiWrapper.TruncateFile    PROCEDURE(LONG hFile)
+  CODE
+  RETURN CHOOSE(cz_SetEndOfFile(hFile) <> 0, TRUE, FALSE)
+
+! Returns the number of names (hard links) an open file has, or 0 if that is not known
+ZipApiWrapper.GetFileLinks    PROCEDURE(LONG hFile)
+Info                            GROUP           ! BY_HANDLE_FILE_INFORMATION
+Attributes                        ULONG
+FileDates                         ULONG,DIM(6)
+VolumeSerial                      ULONG
+SizeHigh                          ULONG
+SizeLow                           ULONG
+Links                             ULONG
+IndexHigh                         ULONG
+IndexLow                          ULONG
+                                END
+  CODE
+  IF cz_GetFileInformationByHandle(hFile, ADDRESS(Info)) = 0 THEN RETURN 0.
+  RETURN Info.Links
 
 ZipApiWrapper.FlushFileBuffers    PROCEDURE(LONG hFile)
   CODE

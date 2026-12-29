@@ -105,6 +105,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_DLL            ; ErrorString = 'zlibwapi.dll is missing, or a zlib function was not found'
   OF CZ_ZIP_ERR_NAME           ; ErrorString = 'File name cannot be converted or is too long'
   OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
+  OF CZ_ZIP_ERR_CANCELLED      ; ErrorString = 'Cancelled'
 
   ! Legacy error codes
   OF CZ_InputFileError         ; ErrorString = 'Input file error'

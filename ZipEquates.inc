@@ -80,12 +80,15 @@ CZ_Z_UNKNOWN  EQUATE(2)   ! Unknown data type
 CZ_INVALID_HANDLE_VALUE     EQUATE(-1)
 CZ_GENERIC_READ             EQUATE(80000000h)   ! 0x80000000
 CZ_GENERIC_WRITE            EQUATE(40000000h)   ! 0x40000000
+CZ_DELETE_ACCESS            EQUATE(10000h)      ! Access right: delete, rename or replace the file
 CZ_FILE_SHARE_READ          EQUATE(1h)          ! 0x00000001
 CZ_CREATE_ALWAYS            EQUATE(2h)          ! Always create new, overwrite existing
 CZ_OPEN_EXISTING            EQUATE(3h)          ! Open only if file exists
 CZ_FILE_ATTRIBUTE_NORMAL     EQUATE(80h)        ! 0x00000080
 CZ_FILE_ATTRIBUTE_DIRECTORY  EQUATE(10h)        ! 0x00000010
+CZ_FILE_ATTRIBUTE_REPARSE_POINT EQUATE(400h)    ! Symbolic link, for example
 CZ_FILE_READ_ATTRIBUTES      EQUATE(80h)        ! Access right: read dates and attributes only
+CZ_FILE_SHARE_READ_WRITE     EQUATE(3h)         ! Share for reading and writing, not for deleting
 CZ_FILE_SHARE_ALL            EQUATE(7h)         ! Share for reading, writing and deleting
 CZ_FILE_FLAG_BACKUP_SEMANTICS EQUATE(2000000h)  ! Needed to open a folder
 
@@ -93,6 +96,8 @@ CZ_FILE_FLAG_BACKUP_SEMANTICS EQUATE(2000000h)  ! Needed to open a folder
 ! Limits used when files are added
 !*************************************************************************
 CZ_ZIP_PIECE_SIZE   EQUATE(4194304)     ! Bytes read at a time: the buffer of each worker
+CZ_ZIP_READ_STEP    EQUATE(1048576)     ! Bytes read, and compressed or written, before looking whether the
+CZ_ZIP_WORK_STEP    EQUATE(262144)      ! operation is cancelled. They do not change the result
 CZ_ZIP64_FROM       EQUATE(4000000000)  ! File size from which an entry is written as Zip64
 
 !*************************************************************************
@@ -126,6 +131,7 @@ CZ_ZIP_ERR_INTERNAL            EQUATE(-211)   ! Internal error in compression pr
 CZ_ZIP_ERR_TOO_LARGE           EQUATE(-212)   ! Size does not fit in the return value
 CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll cannot be used, or a function is in neither zlib DLL
 CZ_ZIP_ERR_NAME                EQUATE(-214)   ! File name cannot be converted between code pages, or is too long
+CZ_ZIP_ERR_CANCELLED           EQUATE(-215)   ! Stopped by the Cancel button, Esc or ZipToolsClass.Cancel
 
 !*************************************************************************
 ! Thread Notification Codes

@@ -28,6 +28,8 @@ ZipApi           &ZipAPIWrapper  ! Reference to the ZIP API wrapper
 Errors           &ZipErrorClass  ! Reference to the error handling class
 StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
 UnzipOptions     LIKE(UnzipOptionsType)
+Owner            &ZipToolsClass  ! Set while ZipToolsClass.ExtractZipFile runs: is asked whether to stop
+CancelPressed    BYTE,PRIVATE    ! The Cancel button was pressed; only used without Owner
 
 ! Constructor and Destructor
 Construct        PROCEDURE()
@@ -48,8 +50,9 @@ OpenErrorCode    PROCEDURE(),LONG,PRIVATE
 GetEntryInfo     PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING EntryName),LONG,PRIVATE
 EndsInSlash      PROCEDURE(*CSTRING EntryName),BYTE,PRIVATE
 GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath),BYTE,PRIVATE
-CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE
-MoveIntoPlace    PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags),BYTE,PRIVATE
+CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG           ! Also used by CreateZipFile
+MoveIntoPlace    PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags),BYTE  ! Also used by CreateZipFile
+Stopping         PROCEDURE(),BYTE,PRIVATE
 KeepExistingFile PROCEDURE(*CSTRING FilePath, *UnzipWrittenQueueType Written, *LONG MoveFlags, *LONG RefusedCount, *BYTE Cancelled),BYTE,PRIVATE
 
 ! Debug and error handling

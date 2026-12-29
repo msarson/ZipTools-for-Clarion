@@ -150,6 +150,9 @@ Sleep                   PROCEDURE(ULONG dwMilliseconds)
 GetFileSize             PROCEDURE(*LONG hFile),ULONG
 GetFileSize64           PROCEDURE(LONG hFile),REAL
 RewindFile              PROCEDURE(LONG hFile),BOOL
+SeekFile                PROCEDURE(LONG hFile, REAL Position),BOOL
+TruncateFile            PROCEDURE(LONG hFile),BOOL
+GetFileLinks            PROCEDURE(LONG hFile),LONG
 FlushFileBuffers        PROCEDURE(LONG hFile),BOOL
 MemCpy                  PROCEDURE(*STRING Dest,*STRING Source,LONG nCount),LONG,PROC
 ! Debug and utility methods

@@ -58,6 +58,17 @@ IsFolder               BYTE                           ! 1 = folder, anything els
 BaseFolder              CSTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipFileName; blank, or the file is not in it = use ZipToolsClass.BaseFolder
                     END
 
+! Where the directory of a ZIP is. Positions count from 0 at the start of the file
+ZipEndType      GROUP,TYPE
+DirPos        REAL       ! Start of the directory
+DirSize       REAL
+Entries       REAL       ! Number of entries in the directory
+InFront       REAL       ! Bytes in front of the ZIP, such as a program that extracts it
+Zip64Pos      REAL       ! Zip64 end record, or -1 if there is none
+EndPos        REAL       ! End record
+EndSize       LONG       ! Its size, with the comment
+                END
+
 ZipOptionsType  GROUP,TYPE
 ZipName       CSTRING(FILE:MaxFilePath+1)
 Threads       LONG       ! 1 to 8; 0 means 1

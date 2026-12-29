@@ -96,6 +96,7 @@ ZipToolsClass.Construct   PROCEDURE()
   CODE
   ! Initialize compression settings
   SELF.CompressionMethod = CZ_Z_DEFLATED
+  SELF.ShowCancelButton = TRUE
   
   ! Initialize compression buffer with fixed size
 
@@ -169,11 +170,43 @@ ZipToolsClass.Reset    PROCEDURE()
  SELF.Options.Threads = 8            ! Default number of worker threads
  SELF.Options.ShowProgress = TRUE    ! Show progress window by default
  SELF.Options.Overwrite = CZ_ZIP_OVERWRITE_ASK  ! Ask before overwriting
+ SELF.ShowCancelButton = TRUE
  
  ! Clear base folder, comment and the file of the last error
  SELF.BaseFolder = ''
  SELF.Comment = ''
  SELF.ErrorFile = ''
+
+!--------------------------------------------------------------------
+! Cancel - Stops the CreateZipFile or ExtractZipFile that this object is running
+!
+! Only sets a flag, so any thread can call it; it returns at once. The operation
+! itself ends a moment later, with error CZ_ZIP_ERR_CANCELLED. The next operation
+! starts by clearing the flag, so calling this in between has no effect.
+!--------------------------------------------------------------------
+ZipToolsClass.Cancel  PROCEDURE()
+  CODE
+  SELF.CancelRequest = TRUE
+
+!--------------------------------------------------------------------
+! IsCancelled - Tells whether the running operation must stop
+!
+! Called about 10 times a second, on the thread that called CreateZipFile or
+! ExtractZipFile. A derived class can return TRUE here to stop the operation. It
+! must be quick. Returning FALSE does not undo a call to Cancel.
+!--------------------------------------------------------------------
+ZipToolsClass.IsCancelled PROCEDURE()
+  CODE
+  RETURN CHOOSE(SELF.CancelRequest <> 0, TRUE, FALSE)
+
+! Calls IsCancelled if that is due, and returns TRUE if the operation must stop
+ZipToolsClass.CheckCancel PROCEDURE()
+  CODE
+  IF ABS(CLOCK() - SELF.LastAsked) >= 10             ! hundredths of a second; ABS because of midnight
+    SELF.LastAsked = CLOCK()
+    IF SELF.IsCancelled() THEN SELF.Cancel().
+  END
+  RETURN CHOOSE(SELF.CancelRequest <> 0, TRUE, FALSE)
 
 !--------------------------------------------------------------------
 ! ExtractZipFile - Extracts all files from a ZIP file to a folder
@@ -198,6 +231,8 @@ ZipToolsClass.Reset    PROCEDURE()
 ZipToolsClass.ExtractZipFile PROCEDURE(*UnzipOptionsType Options)
 Result                   LONG
   CODE
+  SELF.CancelRequest = FALSE                         ! an earlier request does not count
+  SELF.LastAsked = 0
   ! Store options and delegate to the Reader class
   Self.UnzipOptions = Options
   Self.Reader.UnzipOptions = Options
@@ -206,7 +241,9 @@ Result                   LONG
   Self.Trace('ExtractZipFile: Starting extraction from ' & Options.ZipName & ' to ' & Options.OutputFolder)
   
   ! Perform extraction through Reader class
+  Self.Reader.Owner &= SELF                          ! it asks this object whether to stop
   Result = Self.Reader.ExtractZipFile(Options)
+  Self.Reader.Owner &= NULL
 
   ! The Reader records errors on its OWN ZipErrorClass instance. Surface it on
   ! the main class so the caller's GetErrorCode()/GetErrorMessage() report the
@@ -246,6 +283,12 @@ Result                   LONG
 !
 ! Returns:
 !   0 on success, error count on failure
+!
+! After a cancel the error code is CZ_ZIP_ERR_CANCELLED. A new ZIP is then deleted.
+! When adding to a ZIP, the files that were completely added stay in it. When
+! overwriting, the old ZIP is still there: the new one is written to a temporary
+! file, which replaces it at the end. Where that is not possible the old ZIP is
+! written directly, and the operation cannot be cancelled: see PrepareReplace.
 !--------------------------------------------------------------------
 ZipToolsClass.CreateZipFile   PROCEDURE(*ZipQueueType FileQueue, *ZipOptionsType Options)
 i                           LONG
@@ -277,12 +320,27 @@ MAX_THREADS                 EQUATE(8)
 UserResponse                LONG
 ZipPath                     CSTRING(FILE:MaxFileName + 1)
 FileUtility                 ZipFileUtilitiesClass
-Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
+Window                      WINDOW('Zipping Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
+                              BUTTON('Cancel'),AT(79,58,60,16),USE(?CancelButton),KEY(27),SKIP
                             END
 TotalFileSize               ULONG
 ZipComment                  CSTRING(1001)            ! blank keeps the comment of a zip that is appended to
+FullPath                    CSTRING(FILE:MaxFilePath + 1) ! of the zip
+TempPath                    CSTRING(FILE:MaxFilePath + 1) ! written instead of an existing zip; blank if that is not done
+OldHandle                   LONG(CZ_INVALID_HANDLE_VALUE) ! the existing zip, kept open until it is replaced
+CanCancel                   BYTE(TRUE)
+ButtonShown                 BYTE
+Cancelled                   BYTE                     ! work was left undone because of a cancel
+StartStopped                BYTE                     ! cancelled before every worker was started
+AssignedCount               LONG                     ! records given to the workers
+FirstPos                    REAL(-1)                 ! where files are added to an existing zip
+CutFile                     CSTRING(FILE:MaxFilePath + 1) ! its entry was cut short by a cancel
+WriteFailed                 BYTE
+CloseFailed                 BYTE
   CODE
+  SELF.CancelRequest = FALSE                         ! an earlier request does not count
+  SELF.LastAsked = 0
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
   Self.Errors.SetError('CreateZipFile: Start', CZ_Z_OK)
@@ -345,13 +403,19 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
       Self.Trace('CreateZipFile: Overwrite=3 (Append) - adding to existing file')
       AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     END
+    IF AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
+      FirstPos = SELF.Writer.FindDirectory(FileToZip)
+    ELSE
+      DO PrepareReplace
+    END
   END
 
-
-
   ! Create the ZIP file
-  
-  zipFH = SELF.ZipApi.zipOpen(FileToZip, AppendMode)
+  IF TempPath
+    zipFH = SELF.ZipApi.zipOpen(TempPath, AppendMode)
+  ELSE
+    zipFH = SELF.ZipApi.zipOpen(FileToZip, AppendMode)
+  END
   IF zipFH = 0 AND AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     ! The existing file has not been changed. Tell a file that cannot be opened
     ! for writing (locked, read-only) from one that is not a valid zip.
@@ -365,6 +429,7 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     RETURN 1
   END
   IF zipFH <= 0
+    DO DropTempFile
     Self.Errors.SetError('CreateZipFile: zipOpen failed', CZ_ZIP_ERR_CREATE)
     MESSAGE('Failed to create zip file: ' & Options.ZipName, 'Error')
     RETURN 1
@@ -374,6 +439,7 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   ZipMutex &= NewMutex()
   IF ZipMutex &= NULL
     SELF.ZipApi.zipClose(zipFH, ZipComment)
+    DO DropTempFile
     Self.Errors.SetError('CreateZipFile: NewMutex failed', CZ_ZIP_INTERNALERROR)
     MESSAGE('Failed to create mutex', 'Error')
     RETURN 1
@@ -384,6 +450,10 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   FileCount = 0
 
   LOOP i = 1 TO RECORDS(FileQueue)
+    IF CanCancel AND SELF.CheckCancel()
+      Cancelled = TRUE
+      BREAK
+    END
     GET(FileQueue, i)
     WorkQueue = FileQueue
     WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
@@ -425,10 +495,45 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     FilesPerThread = 1
   END
 
-  OPEN(Window)
   ErrorCount = 0
+  IF NOT Cancelled THEN DO RunWorkers.
+
+  ErrorCount += StartErrors
+  IF RECORDS(Workers) = 0 AND StartErrors = 0        ! the window never opened
+    ErrorCount += 1
+  END
+  IF StartStopped AND AssignedCount < RECORDS(WorkQueue) THEN Cancelled = TRUE.
+  DO CollectErrors
+  DO CloseZip
+  IF Cancelled
+    DO CleanUpCancel
+  ELSIF TempPath
+    DO ReplaceOldZip
+  END
+
+  ! Final safety net: if errors were counted (e.g. a worker thread failed to
+  ! start) but no specific error code was captured, set a generic one so a
+  ! non-zero return is never paired with an error code of 0 (Success).
+  IF ErrorCount > 0 AND Self.Errors.GetErrorCode() = CZ_Z_OK
+    Self.Errors.SetError('CreateZipFile: Completed with errors', CZ_ZIP_ERR_CREATE)
+  END
+
+  Self.Trace('CreateZipFile: End')
+  RETURN ErrorCount
+
+! Shows the window, starts the workers and waits until all of them have ended
+RunWorkers ROUTINE
+  OPEN(Window)
+  ButtonShown = CHOOSE(Options.ShowProgress AND CanCancel AND SELF.ShowCancelButton, TRUE, FALSE)
+  IF NOT ButtonShown
+    DISABLE(?CancelButton)                           ! or Esc would still press it
+    HIDE(?CancelButton)
+    Window{PROP:Height} = 72
+  END
   ACCEPT
     CASE EVENT()
+    OF EVENT:Accepted
+      IF FIELD() = ?CancelButton AND ButtonShown THEN SELF.Cancel().
     OF EVENT:OpenWindow
       ! Initialize progress bar once window is visible
       IF Options.ShowProgress
@@ -443,6 +548,10 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
 
       ! Initialize and start threads
       LOOP i = 1 TO ThreadCount
+        IF CanCancel AND SELF.CheckCancel()
+          StartStopped = TRUE
+          BREAK
+        END
         td &= NEW ZipWorkerClass
         IF td &= NULL
           Self.Trace('Error newing data class')
@@ -452,6 +561,8 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
 
         ! Pass total file size to InitThreadData for better workload distribution
         td.InitThreadData(zipFH, ZipMutex, WorkQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
+        IF CanCancel THEN td.CancelFlag &= SELF.CancelRequest.
+        IF NOT td.FileQueue &= NULL THEN AssignedCount += RECORDS(td.FileQueue).
         CLEAR(Workers)
         Workers.Ref &= td
         ADD(Workers)
@@ -471,6 +582,10 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     ! The workers send no events: a NOTIFY goes to whichever window is on top of
     ! this thread, which could be the caller's own. The timer keeps this running.
     DO CheckWorkers
+    IF CanCancel AND SELF.CheckCancel() AND ButtonShown AND ?CancelButton{PROP:Disable} = FALSE
+      ?CancelButton{PROP:Text} = 'Cancelling...'
+      DISABLE(?CancelButton)
+    END
     IF Options.ShowProgress AND ?PROGRESS1{PROP:Progress} <> FilesDone
       ?PROGRESS1{PROP:Progress} = FilesDone
       DISPLAY(?PROGRESS1)
@@ -485,18 +600,21 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     GET(Workers, i)
     td &= Workers.Ref
     LOOP UNTIL td.Finished
+      IF CanCancel THEN SELF.CheckCancel().
       SELF.ZipApi.Sleep(1)
     END
     ErrorCount += td.ErrorCount
+    IF td.Stopped THEN Cancelled = TRUE.
+    IF td.CutFile THEN CutFile = td.CutFile.
+    IF NOT td.Writer &= NULL
+      IF td.Writer.WriteFailed THEN WriteFailed = TRUE.
+    END
     Self.Trace('CreateZipFile: Thread ' & i & ': ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds, ' & RECORDS(td.FileQueue) & ' files, ' & td.ErrorCount & ' errors')
   END
-  ErrorCount += StartErrors
-  IF RECORDS(Workers) = 0 AND StartErrors = 0        ! the window never opened
-    ErrorCount += 1
-  END
-
   CLOSE(Window)
 
+! Takes the error code from the workers, and disposes them
+CollectErrors ROUTINE
   ! Each worker records errors on its OWN ZipErrorClass instance, which is
   ! disposed with the worker. Surface the first worker error on the main class
   ! BEFORE disposing the thread data, so the caller's GetErrorCode()/
@@ -533,32 +651,125 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   END
   FREE(Workers)
 
-  ! Clean up
+CloseZip ROUTINE
   IF NOT ZipMutex &= NULL
     ZipMutex.Kill()
     ZipMutex &= NULL
   END
 
+  IF Cancelled THEN ZipComment = ''.                 ! a zip that was added to keeps its own comment
   ! zipClose writes the central directory: if it fails the archive is unreadable
   IF SELF.ZipApi.zipClose(zipFH, ZipComment) <> CZ_ZIP_OK
+    CloseFailed = TRUE
     ErrorCount += 1
     IF Self.Errors.GetErrorCode() = CZ_Z_OK          ! keep an earlier write error: it is the cause
       Self.Errors.SetError('CreateZipFile: zipClose failed', CZ_ZIP_ERR_FILE_CLOSE)
     END
   END
 
-  ! Final safety net: if errors were counted (e.g. a worker thread failed to
-  ! start) but no specific error code was captured, set a generic one so a
-  ! non-zero return is never paired with an error code of 0 (Success).
-  IF ErrorCount > 0 AND Self.Errors.GetErrorCode() = CZ_Z_OK
-    Self.Errors.SetError('CreateZipFile: Completed with errors', CZ_ZIP_ERR_CREATE)
+!--------------------------------------------------------------------
+! PrepareReplace - Prepares writing to a temporary file instead of an existing zip
+!
+! TempPath stays blank, and CanCancel becomes FALSE, if the existing zip has to be
+! written directly: a temporary file cannot be created in its folder, or the zip
+! cannot be replaced, because another program has it open for example. Links are
+! written directly too, so that the file they lead to is updated.
+!
+! The existing zip stays open until it is replaced. So nothing else can open it in
+! a way that prevents that, and it cannot be added to the new zip by accident.
+!--------------------------------------------------------------------
+PrepareReplace ROUTINE
+  DATA
+Attributes  LONG,AUTO
+Handle      LONG,AUTO
+  CODE
+  CanCancel = FALSE
+  Handle = SELF.ZipApi.GetFullPathName(FileToZip, FullPath)
+  IF Handle = 0 OR Handle >= SIZE(FullPath) THEN EXIT.
+  Attributes = SELF.ZipApi.GetFileAttributes(FullPath)
+  IF Attributes = -1 OR BAND(Attributes, CZ_FILE_ATTRIBUTE_REPARSE_POINT + CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0 THEN EXIT.
+  OldHandle = SELF.ZipApi.CreateFile(FullPath, BOR(CZ_GENERIC_WRITE, CZ_DELETE_ACCESS), CZ_FILE_SHARE_READ_WRITE,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+  IF OldHandle = CZ_INVALID_HANDLE_VALUE THEN EXIT.
+  IF SELF.ZipApi.GetFileLinks(OldHandle) = 1
+    Handle = SELF.Reader.CreateTempFile(FullPath, TempPath)
+    IF Handle <> CZ_INVALID_HANDLE_VALUE
+      SELF.ZipApi.CloseFile(Handle)
+      CanCancel = TRUE
+      EXIT
+    END
+  END
+  DO ReleaseOldZip
+  Self.Trace('CreateZipFile: the existing file is written directly, so this cannot be cancelled')
+
+ReleaseOldZip ROUTINE
+  IF OldHandle <> CZ_INVALID_HANDLE_VALUE
+    SELF.ZipApi.CloseFile(OldHandle)
+    OldHandle = CZ_INVALID_HANDLE_VALUE
   END
 
-  Self.Trace('CreateZipFile: End')
-  RETURN ErrorCount
+! Leaves the existing zip as it was
+DropTempFile ROUTINE
+  DO ReleaseOldZip
+  IF TempPath
+    IF NOT SELF.ZipApi.DeleteFile(TempPath)
+      Self.Trace('CreateZipFile: Could not delete temporary file [' & TempPath & ']')
+    END
+    TempPath = ''
+  END
+
+! Puts the new zip in place of the existing one, unless it is not a usable zip
+ReplaceOldZip ROUTINE
+  DO ReleaseOldZip
+  IF WriteFailed                                     ! the disk is full, for example
+    Self.Errors.SetError('CreateZipFile: writing failed, the existing zip is kept', CZ_ZIP_ERR_FILE_WRITE)
+    Self.ErrorFile = FileToZip
+  ELSIF NOT CloseFailed
+    IF SELF.Reader.MoveIntoPlace(TempPath, FullPath, 1)              ! 1 = replace
+      EXIT
+    END
+    ErrorCount += 1
+    Self.Errors.SetError('CreateZipFile: the existing zip could not be replaced', CZ_ZIP_ERR_FILE_WRITE)
+    Self.ErrorFile = FileToZip
+  END
+  DO DropTempFile
+
+! Deletes a new zip, or takes the entry that was cut short out of a zip that was added to
+CleanUpCancel ROUTINE
+  DATA
+Tries       LONG,AUTO
+Clean       BYTE(FALSE)
+  CODE
+  ErrorCount += 1
+  IF TempPath
+    DO DropTempFile
+    Clean = TRUE
+  ELSIF AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
+    IF CloseFailed
+      Self.Errors.SetError('CreateZipFile: zipClose failed after a cancel', CZ_ZIP_ERR_FILE_CLOSE)
+      Self.ErrorFile = ''
+    ELSIF CutFile AND NOT SELF.Writer.RemoveLastEntry(FileToZip, FirstPos)
+      Self.Errors.SetError('CreateZipFile: cancelled, but an incomplete entry is left', CZ_ZIP_ERR_INCOMPLETE)
+      Self.ErrorFile = CutFile
+    ELSIF Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_INCOMPLETE        ! an earlier file can have failed halfway
+      Clean = TRUE
+    END
+  ELSE
+    LOOP Tries = 1 TO 10                             ! a virus scanner can have it open for a moment
+      IF SELF.ZipApi.DeleteFile(FileToZip) THEN Clean = TRUE ; BREAK.
+      SELF.ZipApi.Sleep(50)
+    END
+    IF NOT Clean
+      Self.Errors.SetError('CreateZipFile: cancelled, but the zip could not be deleted', CZ_ZIP_ERR_INCOMPLETE)
+      Self.ErrorFile = FileToZip
+    END
+  END
+  IF Clean
+    Self.Errors.SetError('CreateZipFile: cancelled', CZ_ZIP_ERR_CANCELLED)
+    Self.ErrorFile = ''
+  END
 
 CheckWorkers ROUTINE
-  AllFinished = CHOOSE(RECORDS(Workers) + StartErrors >= ThreadCount, TRUE, FALSE)
+  AllFinished = CHOOSE(StartStopped OR RECORDS(Workers) + StartErrors >= ThreadCount, TRUE, FALSE)
   FilesDone = 0
   LOOP w = 1 TO RECORDS(Workers)
     GET(Workers, w)
@@ -800,7 +1011,14 @@ FileExt                CSTRING(10)  ! For storing file extension
   END
   
   ThreadContext.Writer.Options = ThreadContext.Options
+  ThreadContext.Writer.CancelFlag &= ThreadContext.CancelFlag
   LOOP i = 1 TO RecordQueueCount
+    IF NOT ThreadContext.CancelFlag &= NULL
+      IF ThreadContext.CancelFlag <> 0
+        ThreadContext.Stopped = TRUE
+        BREAK
+      END
+    END
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
       CYCLE
@@ -887,6 +1105,14 @@ FileExt                CSTRING(10)  ! For storing file extension
        FileHandle, FileSize, ThreadContext.CompBuf, ThreadContext.ZipMutex, UseStoreMethod)
    END
    DO CloseSource
+   IF Result = CZ_ZIP_ERR_INCOMPLETE AND NOT ThreadContext.CancelFlag &= NULL
+     IF ThreadContext.CancelFlag <> 0 THEN ThreadContext.Stopped = TRUE.     ! the cancel can be the reason
+   END
+   IF Result = CZ_ZIP_ERR_CANCELLED
+     ThreadContext.Stopped = TRUE
+     IF ThreadContext.Writer.EntryCut THEN ThreadContext.CutFile = ThreadContext.FileQueue.ZipFileName.
+     BREAK
+   END
    IF Result <> 0 THEN DO NoteError.
 
    ProcessedFiles += 1

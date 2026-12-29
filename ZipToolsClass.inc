@@ -42,6 +42,10 @@ ErrorFile       CSTRING(FILE:MaxFilePath+1)  ! After CreateZipFile: the file the
 
 BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder for names in the ZIP, for queue records that have none
 
+ShowCancelButton BYTE                     ! TRUE (default) = the progress windows have a Cancel button, which Esc presses too
+CancelRequest   LONG,PRIVATE              ! Set by Cancel, read by the worker threads
+LastAsked       LONG,PRIVATE              ! When CheckCancel last called IsCancelled
+
 ! Compression settings
 ! The class now uses an adaptive compression strategy that automatically selects
 ! the optimal compression method and level based on file type and size:
@@ -85,6 +89,13 @@ Trace           PROCEDURE(STRING Message)
 ! ExtractZipFile returns 0 or an error code; CreateZipFile returns the number of errors
 ExtractZipFile  PROCEDURE(*UnzipOptionsType Options),LONG,VIRTUAL
 CreateZipFile   PROCEDURE(*ZipQueueType FileQueue, *ZipOptionsType Options),LONG,VIRTUAL
+! Stops the running CreateZipFile or ExtractZipFile of this object. Can be called from any thread
+Cancel          PROCEDURE()
+! Asked about 10 times a second while one of those runs, on the thread that called it.
+! Override it to cancel from there: return TRUE to stop. The default: was Cancel called?
+IsCancelled     PROCEDURE(),BYTE,VIRTUAL
+! For the library itself: calls IsCancelled when it is time to, and tells if the operation must stop
+CheckCancel     PROCEDURE(),BYTE,PROC
 Reset           PROCEDURE()
               END
 

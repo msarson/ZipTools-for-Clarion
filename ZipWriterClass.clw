@@ -60,7 +60,9 @@ ZipWriterClass.Destruct  PROCEDURE()
 !   complete: minizip cannot remove it. If writing failed the entry is normally
 !   damaged, and extraction stops there with an error. If reading failed it has only
 !   the first part of the file, and extraction gives no error. After any other error
-!   the ZIP has no data of the file
+!   the ZIP has no data of the file, except when it is CZ_ZIP_ERR_CANCELLED and
+!   EntryCut is set: then the last entry has only the first part. RemoveLastEntry can
+!   take it out once the ZIP is closed
 !--------------------------------------------------------------------
 ZipWriterClass.AddFileToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
 BufAddress    LONG,AUTO
@@ -112,10 +114,16 @@ CloseResult   LONG,AUTO
   END
 
   IF NOT ZipMutex &= NULL THEN ZipMutex.Wait().
+  IF SELF.Stopping()
+    ! Another thread may have stopped halfway its entry, and nothing may come after that one
+    IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
+    RETURN CZ_ZIP_ERR_CANCELLED
+  END
   Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, EntryInfo, |
     CHOOSE(UseStoreMethod = TRUE, CZ_Z_STORE, CZ_Z_DEFLATED), SELF.CompressionLevel, Password, Crc, Zip64, CHOOSE(CompSize > 0, 1, 0))
   IF Result <> CZ_ZIP_OK
     SELF.Trace('AddFileToZip: open failed, Result=' & Result & ' Entry=' & ZipEntryName)
+    IF Result = CZ_ZIP_ERRNO THEN SELF.WriteFailed = TRUE.
     IF Result = CZ_ZIP_ERR_DLL AND Zip64
       Result = CZ_ZIP_ERR_FILE_TOO_LARGE
     ELSIF Result <> CZ_ZIP_ERR_NAME
@@ -124,10 +132,10 @@ CloseResult   LONG,AUTO
   ELSE
     Done = 0
     IF CompSize > 0
-      Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(SELF.PieceCompBuf), CompSize)
+      Result = SELF.WritePiece(ZipHandle, ADDRESS(SELF.PieceCompBuf), CompSize)
     ELSE
       LOOP WHILE Done < FileSize
-        Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, BufAddress, BytesRead)
+        Result = SELF.WritePiece(ZipHandle, BufAddress, BytesRead)
         IF Result <> CZ_ZIP_OK THEN BREAK.
         Done += BytesRead
         IF Done >= FileSize THEN BREAK.
@@ -141,7 +149,7 @@ CloseResult   LONG,AUTO
       ELSE
         SELF.Trace('AddFileToZip: failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
       END
-      Result = CZ_ZIP_ERR_INCOMPLETE
+      IF Result <> CZ_ZIP_ERR_CANCELLED THEN Result = CZ_ZIP_ERR_INCOMPLETE.
     END
     IF CompSize > 0
       ! The whole file was read at once, so BytesRead is still FileSize
@@ -149,12 +157,39 @@ CloseResult   LONG,AUTO
     ELSE
       CloseResult = SELF.ZipApi.zipCloseFileInZip(ZipHandle)
     END
-    IF CloseResult <> CZ_ZIP_OK AND Result = 0
-      Result = CZ_ZIP_ERR_INCOMPLETE
+    IF CloseResult <> CZ_ZIP_OK
+      Result = CZ_ZIP_ERR_INCOMPLETE                 ! also after a cancel: the entry cannot be removed safely
+      SELF.WriteFailed = TRUE
     END
+    IF Result = CZ_ZIP_ERR_CANCELLED THEN SELF.EntryCut = TRUE.
   END
   IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
   RETURN Result
+
+! TRUE if the operation is cancelled
+ZipWriterClass.Stopping PROCEDURE()
+  CODE
+  IF SELF.CancelFlag &= NULL THEN RETURN FALSE.
+  RETURN CHOOSE(SELF.CancelFlag <> 0, TRUE, FALSE)
+
+! Writes data to the open entry in small steps, so that a cancel does not have to wait.
+! Returns 0, CZ_ZIP_ERR_CANCELLED or the error of the DLL
+ZipWriterClass.WritePiece PROCEDURE(LONG ZipHandle, LONG pBuf, ULONG Size)
+Done          ULONG
+Step          ULONG,AUTO
+Result        LONG
+  CODE
+  LOOP WHILE Done < Size
+    IF SELF.Stopping() THEN RETURN CZ_ZIP_ERR_CANCELLED.
+    Step = CHOOSE(Size - Done > CZ_ZIP_WORK_STEP, CZ_ZIP_WORK_STEP, Size - Done)
+    Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, pBuf + Done, Step)
+    IF Result <> CZ_ZIP_OK
+      SELF.WriteFailed = TRUE
+      RETURN Result
+    END
+    Done += Step
+  END
+  RETURN CZ_ZIP_OK
 
 !--------------------------------------------------------------------
 ! CompressPiece - Compresses the data of a whole file into PieceCompBuf
@@ -170,9 +205,11 @@ CloseResult   LONG,AUTO
 !
 ! Returns:
 !   Size of the compressed data. 0 if it could not be compressed here, for example
-!   because there is no memory: the caller can still let the DLL do it
+!   because there is no memory: the caller can still let the DLL do it. Also 0 when
+!   the operation is cancelled
 !--------------------------------------------------------------------
 ZipWriterClass.CompressPiece PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText)
+Done          ULONG
 zs            LIKE(z_stream_s_type)
 ZlibVersion   CSTRING(CZ_ZLIB_VERSION)
 CompSize      ULONG
@@ -195,10 +232,26 @@ Result        LONG,AUTO
     RETURN 0
   END
   zs.next_in   = ADDRESS(ReadBuf)
-  zs.avail_in  = Size
   zs.next_out  = ADDRESS(SELF.PieceCompBuf)
   zs.avail_out = SIZE(SELF.PieceCompBuf)
-  Result = SELF.ZipApi.deflate(ADDRESS(zs), CZ_Z_FINISH)
+  LOOP WHILE Size - Done > CZ_ZIP_WORK_STEP          ! deflate moves next_in and next_out on
+    IF SELF.Stopping()
+      Result = CZ_ZIP_ERR_CANCELLED
+      BREAK
+    END
+    zs.avail_in = CZ_ZIP_WORK_STEP
+    Result = SELF.ZipApi.deflate(ADDRESS(zs), CZ_Z_NO_FLUSH)
+    IF Result <> CZ_Z_OK THEN BREAK.
+    IF zs.avail_in <> 0                              ! the output buffer is full
+      Result = CZ_Z_BUF_ERROR
+      BREAK
+    END
+    Done += CZ_ZIP_WORK_STEP
+  END
+  IF Result = CZ_Z_OK
+    zs.avail_in = Size - Done
+    Result = SELF.ZipApi.deflate(ADDRESS(zs), CZ_Z_FINISH)
+  END
   IF Result = CZ_Z_STREAM_END
     CompSize = zs.total_out
     IF zs.data_type = CZ_Z_ASCII THEN IsText = TRUE.
@@ -212,23 +265,261 @@ Result        LONG,AUTO
 ! ReadPiece - Fills the buffer from a file, or reads all that is wanted
 !
 ! Returns:
-!   0 if everything was read, otherwise CZ_ZIP_ERR_FILE_READ: also when the
-!   file ends too early
+!   0 if everything was read, CZ_ZIP_ERR_CANCELLED if the operation is cancelled,
+!   otherwise CZ_ZIP_ERR_FILE_READ: also when the file ends too early
 !--------------------------------------------------------------------
 ZipWriterClass.ReadPiece PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULONG BytesRead)
 Size          ULONG,AUTO
+Step          ULONG,AUTO
 Got           ULONG,AUTO
   CODE
   BytesRead = 0
   Size = CHOOSE(Wanted > SIZE(ReadBuf), SIZE(ReadBuf), Wanted)
   LOOP WHILE BytesRead < Size
+    IF SELF.Stopping() THEN RETURN CZ_ZIP_ERR_CANCELLED.
     Got = 0
-    IF SELF.ZipApi.ReadFile(hFile, ReadBuf[BytesRead + 1], Size - BytesRead, Got, CZ_NULL) = 0 OR Got = 0
+    Step = CHOOSE(Size - BytesRead > CZ_ZIP_READ_STEP, CZ_ZIP_READ_STEP, Size - BytesRead)
+    IF SELF.ZipApi.ReadFile(hFile, ReadBuf[BytesRead + 1], Step, Got, CZ_NULL) = 0 OR Got = 0
       RETURN CZ_ZIP_ERR_FILE_READ
     END
     BytesRead += Got
   END
   RETURN 0
+
+!--------------------------------------------------------------------
+! FindDirectory - Finds where the directory of a ZIP starts
+!
+! That is also where the next entry goes when files are added to the ZIP.
+!
+! Returns:
+!   The position, counted from 0, or -1 if the file cannot be read or is not a ZIP
+!--------------------------------------------------------------------
+ZipWriterClass.FindDirectory PROCEDURE(*CSTRING ZipPath)
+hFile         LONG,AUTO
+ZipEnd        LIKE(ZipEndType)
+Found         BYTE,AUTO
+  CODE
+  hFile = SELF.ZipApi.CreateFile(ZipPath, CZ_GENERIC_READ, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+  IF hFile = CZ_INVALID_HANDLE_VALUE THEN RETURN -1.
+  Found = SELF.ReadEnd(hFile, ZipEnd)
+  SELF.ZipApi.CloseFile(hFile)
+  RETURN CHOOSE(Found = TRUE, ZipEnd.DirPos, -1)
+
+!--------------------------------------------------------------------
+! RemoveLastEntry - Takes the last entry out of a ZIP
+!
+! For the entry that AddFileToZip left when it was cancelled. minizip cannot do
+! this. The new directory, without the entry, is written where the entry starts,
+! and the file ends after that. The ZIP must be closed, and must be just written by
+! minizip: everything is checked first, and if anything is not as expected the file
+! is not changed.
+!
+! Parameters:
+!   ZipPath  - The ZIP file
+!   FirstPos - Where the entries start that may be removed: see FindDirectory
+!
+! Returns:
+!   TRUE if the entry is gone. FALSE if it is still there, or if writing failed
+!--------------------------------------------------------------------
+ZipWriterClass.RemoveLastEntry PROCEDURE(*CSTRING ZipPath, REAL FirstPos)
+hFile         LONG,AUTO
+ZipEnd        LIKE(ZipEndType)
+Dir           &STRING                                ! Everything from the directory to the end of the file
+Header        &STRING                                ! Local header and name of the entry
+Total         REAL,AUTO
+NewSize       LONG,AUTO
+LastPos       LONG,AUTO                              ! Record of the last entry in Dir
+LastSize      LONG,AUTO
+EntryPos      REAL,AUTO                              ! Start of the entry in the file
+DataSize      REAL,AUTO                              ! Compressed size of the entry
+NameSize      LONG,AUTO
+Pos           LONG,AUTO
+FieldPos      LONG,AUTO
+i             LONG,AUTO
+Written       ULONG
+Removed       BYTE(FALSE)
+  CODE
+  IF FirstPos < 0 THEN RETURN FALSE.
+  hFile = SELF.ZipApi.CreateFile(ZipPath, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+  IF hFile = CZ_INVALID_HANDLE_VALUE
+    SELF.Trace('RemoveLastEntry: cannot open the ZIP')
+    RETURN FALSE
+  END
+  DO CheckAndRemove
+  DISPOSE(Dir)
+  DISPOSE(Header)
+  IF NOT SELF.ZipApi.CloseFile(hFile) THEN Removed = FALSE.
+  IF NOT Removed THEN SELF.Trace('RemoveLastEntry: the entry was not removed').
+  RETURN Removed
+
+CheckAndRemove ROUTINE
+  IF NOT SELF.ReadEnd(hFile, ZipEnd) THEN EXIT.
+  IF ZipEnd.Entries < 1 OR ZipEnd.DirPos <= FirstPos THEN EXIT.
+  Total = ZipEnd.EndPos + ZipEnd.EndSize - ZipEnd.DirPos
+  IF Total > 1000000000 THEN EXIT.
+  Dir &= NEW STRING(Total)
+  IF Dir &= NULL THEN EXIT.
+  IF NOT SELF.ReadAt(hFile, ZipEnd.DirPos, Dir) THEN EXIT.
+
+  ! Go through the directory. It must have exactly the stated size
+  Pos = 1
+  LOOP i = 1 TO ZipEnd.Entries
+    IF Pos + 45 > ZipEnd.DirSize THEN EXIT.
+    IF Dir[Pos : Pos+3] <> 'PK<1,2>' THEN EXIT.
+    LastPos = Pos
+    Pos += 46 + SELF.GetNumber(Dir, Pos+28, 2) + SELF.GetNumber(Dir, Pos+30, 2) + SELF.GetNumber(Dir, Pos+32, 2)
+  END
+  IF Pos - 1 <> ZipEnd.DirSize THEN EXIT.
+  LastSize = Pos - LastPos
+  NameSize = SELF.GetNumber(Dir, LastPos+28, 2)
+  IF NameSize = 0 THEN EXIT.
+
+  ! Sizes and position that do not fit in 4 bytes are in the Zip64 extra field, in this order
+  DataSize = SELF.GetNumber(Dir, LastPos+20, 4)
+  EntryPos = SELF.GetNumber(Dir, LastPos+42, 4)
+  FieldPos = LastPos + 46 + NameSize
+  LOOP WHILE FieldPos + 3 < LastPos + 46 + NameSize + SELF.GetNumber(Dir, LastPos+30, 2)
+    IF SELF.GetNumber(Dir, FieldPos, 2) = 1
+      i = FieldPos + 4
+      IF SELF.GetNumber(Dir, LastPos+24, 4) = 4294967295 THEN i += 8.
+      IF DataSize = 4294967295
+        IF i + 7 >= Pos THEN EXIT.
+        DataSize = SELF.GetNumber(Dir, i, 8)
+        i += 8
+      END
+      IF EntryPos = 4294967295
+        IF i + 7 >= Pos THEN EXIT.
+        EntryPos = SELF.GetNumber(Dir, i, 8)
+      END
+      BREAK
+    END
+    FieldPos += 4 + SELF.GetNumber(Dir, FieldPos+2, 2)
+  END
+  EntryPos += ZipEnd.InFront
+  IF EntryPos < FirstPos OR EntryPos + 30 + NameSize > ZipEnd.DirPos THEN EXIT.
+
+  ! The entry itself must have the same name, and end where the directory starts
+  Header &= NEW STRING(30 + NameSize)
+  IF Header &= NULL THEN EXIT.
+  IF NOT SELF.ReadAt(hFile, EntryPos, Header) THEN EXIT.
+  IF Header[1 : 4] <> 'PK<3,4>' OR SELF.GetNumber(Header, 27, 2) <> NameSize THEN EXIT.
+  IF Header[31 : 30+NameSize] <> Dir[LastPos+46 : LastPos+45+NameSize] THEN EXIT.
+  IF EntryPos + 30 + NameSize + SELF.GetNumber(Header, 29, 2) + DataSize <> ZipEnd.DirPos THEN EXIT.
+
+  ! Everything is right. Move the end records over the directory record, and correct them
+  NewSize = Total - LastSize
+  LOOP i = LastPos TO NewSize
+    Dir[i] = Dir[i + LastSize]
+  END
+  Pos = LastPos                                      ! the first end record
+  IF ZipEnd.Zip64Pos >= 0
+    SELF.PutNumber(Dir, Pos+24, 8, ZipEnd.Entries - 1)
+    SELF.PutNumber(Dir, Pos+32, 8, ZipEnd.Entries - 1)
+    SELF.PutNumber(Dir, Pos+40, 8, LastPos - 1)
+    SELF.PutNumber(Dir, Pos+48, 8, EntryPos - ZipEnd.InFront)
+    SELF.PutNumber(Dir, Pos+56+8, 8, EntryPos - ZipEnd.InFront + LastPos - 1)   ! the locator
+    Pos += 76
+  END
+  ! With Zip64 a value that does not fit stays FFFFh or FFFFFFFFh
+  IF ZipEnd.Zip64Pos < 0 OR SELF.GetNumber(Dir, Pos+10, 2) <> 65535
+    SELF.PutNumber(Dir, Pos+8, 2, ZipEnd.Entries - 1)
+    SELF.PutNumber(Dir, Pos+10, 2, ZipEnd.Entries - 1)
+  END
+  IF ZipEnd.Zip64Pos < 0 OR SELF.GetNumber(Dir, Pos+12, 4) <> 4294967295
+    SELF.PutNumber(Dir, Pos+12, 4, LastPos - 1)
+  END
+  IF ZipEnd.Zip64Pos < 0 OR SELF.GetNumber(Dir, Pos+16, 4) <> 4294967295
+    SELF.PutNumber(Dir, Pos+16, 4, EntryPos - ZipEnd.InFront)
+  END
+
+  IF NOT SELF.ZipApi.SeekFile(hFile, EntryPos) THEN EXIT.
+  IF NOT SELF.ZipApi.WriteFile(hFile, Dir, NewSize, Written) OR Written <> NewSize THEN EXIT.
+  IF NOT SELF.ZipApi.TruncateFile(hFile) THEN EXIT.
+  Removed = TRUE
+
+!--------------------------------------------------------------------
+! ReadEnd - Reads the end record of a ZIP, and the Zip64 one if there is one
+!
+! Returns:
+!   TRUE if they are there and agree with each other
+!--------------------------------------------------------------------
+ZipWriterClass.ReadEnd PROCEDURE(LONG hFile, *ZipEndType ZipEnd)
+FileSize      REAL,AUTO
+Tail          &STRING
+Rec64         STRING(76),AUTO                        ! Zip64 end record (56 bytes) and its locator (20)
+Offset        REAL,AUTO
+i             LONG,AUTO
+Found         BYTE(FALSE)
+  CODE
+  CLEAR(ZipEnd)
+  ZipEnd.Zip64Pos = -1
+  FileSize = SELF.ZipApi.GetFileSize64(hFile)
+  IF FileSize < 22 THEN RETURN FALSE.
+  Tail &= NEW STRING(CHOOSE(FileSize < 65557, FileSize, 65557))      ! 22 bytes and the longest comment
+  IF Tail &= NULL THEN RETURN FALSE.
+  IF SELF.ReadAt(hFile, FileSize - SIZE(Tail), Tail)
+    LOOP i = SIZE(Tail) - 21 TO 1 BY -1
+      IF Tail[i] <> 'P' THEN CYCLE.
+      IF Tail[i : i+3] <> 'PK<5,6>' THEN CYCLE.
+      ZipEnd.EndSize = 22 + SELF.GetNumber(Tail, i+20, 2)
+      IF i + ZipEnd.EndSize - 1 > SIZE(Tail) THEN CYCLE.
+      Found = TRUE
+      BREAK
+    END
+  END
+  IF Found
+    ZipEnd.EndPos  = FileSize - SIZE(Tail) + i - 1
+    ZipEnd.Entries = SELF.GetNumber(Tail, i+10, 2)
+    ZipEnd.DirSize = SELF.GetNumber(Tail, i+12, 4)
+    Offset         = SELF.GetNumber(Tail, i+16, 4)
+  END
+  DISPOSE(Tail)
+  IF NOT Found THEN RETURN FALSE.
+
+  ZipEnd.DirPos = ZipEnd.EndPos - ZipEnd.DirSize
+  IF ZipEnd.EndPos >= 76
+    IF NOT SELF.ReadAt(hFile, ZipEnd.EndPos - 76, Rec64) THEN RETURN FALSE.
+    IF Rec64[57 : 60] = 'PK<6,7>'
+      ! minizip writes a record of 56 bytes; other programs can write a longer one
+      IF Rec64[1 : 4] <> 'PK<6,6>' OR SELF.GetNumber(Rec64, 5, 8) <> 44 THEN RETURN FALSE.
+      ZipEnd.Zip64Pos = ZipEnd.EndPos - 76
+      ZipEnd.Entries  = SELF.GetNumber(Rec64, 33, 8)
+      ZipEnd.DirSize  = SELF.GetNumber(Rec64, 41, 8)
+      Offset          = SELF.GetNumber(Rec64, 49, 8)
+      ZipEnd.DirPos   = ZipEnd.Zip64Pos - ZipEnd.DirSize
+      IF SELF.GetNumber(Rec64, 65, 8) <> Offset + ZipEnd.DirSize THEN RETURN FALSE.
+    END
+  END
+  ZipEnd.InFront = ZipEnd.DirPos - Offset
+  RETURN CHOOSE(ZipEnd.InFront >= 0 AND ZipEnd.DirPos >= 0, TRUE, FALSE)
+
+! Fills Buf from a position in the file. TRUE if everything was read
+ZipWriterClass.ReadAt PROCEDURE(LONG hFile, REAL Position, *STRING Buf)
+Got           ULONG
+  CODE
+  IF NOT SELF.ZipApi.SeekFile(hFile, Position) THEN RETURN FALSE.
+  IF SELF.ZipApi.ReadFile(hFile, Buf, SIZE(Buf), Got, CZ_NULL) = 0 THEN RETURN FALSE.
+  RETURN CHOOSE(Got = SIZE(Buf), TRUE, FALSE)
+
+! Reads a number of 2, 4 or 8 bytes, lowest byte first. A REAL holds every file position exactly
+ZipWriterClass.GetNumber PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes)
+Value         REAL
+i             LONG,AUTO
+  CODE
+  LOOP i = Pos + Bytes - 1 TO Pos BY -1
+    Value = Value * 256 + VAL(Buf[i])
+  END
+  RETURN Value
+
+ZipWriterClass.PutNumber PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes, REAL Value)
+Rest          REAL,AUTO
+i             LONG,AUTO
+  CODE
+  LOOP i = Pos TO Pos + Bytes - 1
+    Rest  = INT(Value / 256)
+    Buf[i] = CHR(Value - Rest * 256)
+    Value = Rest
+  END
 
 !--------------------------------------------------------------------
 ! WritePrecompressedToZip - Writes precompressed data to a ZIP file

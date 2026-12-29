@@ -41,6 +41,9 @@ SourceQueue         &ZipQueueType       ! Reference to the source file queue
 BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder path for relative paths in ZIP
 Options         LIKE(ZipOptionsType)
 FilesDone           LONG        ! Files handled so far, including failed ones (for the progress bar)
+CancelFlag          &LONG       ! Not 0 = stop as soon as possible. NULL if the operation cannot be cancelled
+Stopped             BYTE        ! TRUE if the thread stopped because of CancelFlag and left files out
+CutFile             CSTRING(FILE:MaxFilePath+1)  ! The file whose entry was cut short by that, blank if none
 Finished            BYTE        ! TRUE once the thread will never touch this object again: only then may it be disposed
 
 ! Constructor and Destructor
