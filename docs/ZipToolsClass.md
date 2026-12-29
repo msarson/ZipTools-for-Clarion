@@ -104,11 +104,11 @@ ExtractZipFile(*UnzipOptionsType Options)
 Returns the message for an error code.
 
 ```clarion
-GetErrorMessage(LONG zErrCode)
+GetErrorMessage(<LONG zErrCode>)
 ```
 
 **Parameters:**
-- `zErrCode`: The error code (required). For the last error, call `GetzError()` or `Errors.GetErrorMessage()` instead
+- `zErrCode` (optional): The error code. If omitted, the last error
 
 **Returns:** Error message string. See [ZipErrorClass](ZipErrorClass.md) for the codes.
 

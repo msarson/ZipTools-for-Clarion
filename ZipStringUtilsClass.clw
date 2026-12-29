@@ -94,13 +94,15 @@ temp        &STRING
 ZipStringUtilsClass.ReplaceAll PROCEDURE(STRING find, STRING replacement)
 pos    LONG
 skip   LONG
+start  LONG(1)
   CODE
   skip = LEN(CLIP(find))
   IF skip = 0 THEN RETURN.
-  LOOP
-    pos = INSTRING(find, SELF.Buffer[1:SELF.Length], 1, 1)
+  LOOP WHILE start <= SELF.Length
+    pos = INSTRING(find, SELF.Buffer[1:SELF.Length], 1, start)
     IF ~pos THEN BREAK.
     SELF.ReplaceAt(pos, skip, replacement)
+    start = pos + LEN(CLIP(replacement))   ! The inserted text is not searched again
   END
 
 ZipStringUtilsClass.GetFileExtension PROCEDURE(STRING fileName)
@@ -134,8 +136,10 @@ IsUNC    BYTE
   ! A leading double backslash marks a network (UNC) path and must be kept
   IsUNC = CHOOSE(SUB(SELF.GetValue(), 1, 2) = '\\', TRUE, FALSE)
 
-  ! Collapse double backslashes
-  SELF.ReplaceAll('\\', '\')
+  ! Collapse double backslashes; one pass only halves a longer run
+  LOOP WHILE INSTRING('\\', SELF.GetValue(), 1, 1)
+    SELF.ReplaceAll('\\', '\')
+  END
 
   IF IsUNC
     RETURN '\' & SELF.GetValue()

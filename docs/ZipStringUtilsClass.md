@@ -127,7 +127,7 @@ Result = StringUtils.GetValue()
 
 ### ReplaceAll
 
-Replaces all occurrences of a substring with another string in the internal buffer.
+Replaces all occurrences of a substring with another string in the internal buffer. The search continues after the inserted text, so replacing `\\` with `\` turns four backslashes into two.
 
 ```clarion
 ReplaceAll PROCEDURE(STRING find, STRING replacement)
