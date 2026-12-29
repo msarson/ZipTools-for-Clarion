@@ -51,6 +51,8 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese, Korean or UTF-8 code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
 
+The progress window has a Cancel button. A cancelled extraction returns -215: extracted files stay, and the file in progress is not written. To cancel from code, or to leave the button out, use `ZipToolsClass`: see [Cancelling](ZipToolsClass.md#cancelling). If the program closes while extracting, the result is also -215.
+
 ### `GetZipContents`
 
 Gets the contents of a ZIP file without extracting.

@@ -57,6 +57,32 @@ AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG 
 - If writing failed, the entry is normally damaged. Extraction stops there with an error
 - If reading failed, the entry has only the first part of the file. Extraction gives no error
 
+`CancelFlag` can refer to a `LONG`. When that is not 0, the method stops and returns -215. If `EntryCut` is then TRUE, the ZIP ends with an entry that is not complete: `RemoveLastEntry` takes it out. `WriteFailed` is TRUE if the ZIP itself could not be written.
+
+### `FindDirectory`
+
+Finds where the directory of a ZIP starts, which is where the next entry is written.
+
+```clarion
+FindDirectory(*CSTRING ZipPath),REAL
+```
+
+**Returns:** The position, or -1 if the file cannot be read or its end is not as expected
+
+### `RemoveLastEntry`
+
+Takes the last entry out of a ZIP that this library has just closed. Everything is checked first: if anything is not as expected, the file is not changed.
+
+```clarion
+RemoveLastEntry(*CSTRING ZipPath, REAL FirstPos),BYTE
+```
+
+**Parameters:**
+- `ZipPath`: The ZIP file. It must be closed
+- `FirstPos`: The result of `FindDirectory` before files were added. Entries before it are never removed
+
+**Returns:** TRUE if the entry is gone
+
 ### `CompressFileToBuffer`
 
 Reads a file and compresses it to the internal buffer.

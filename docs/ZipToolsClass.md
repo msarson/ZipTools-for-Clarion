@@ -33,6 +33,7 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
 - `.` and `..` parts in a path are resolved first, so they never end up in the ZIP.
 - If two files would get the same name in the ZIP (upper and lower case count as the same, also for accented letters), the first is stored, the others are left out and the error is -1008.
 - Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
+- When an existing ZIP is replaced, the new one is written to a temporary file in the same folder and takes its place at the end. This needs disk space for both. The old ZIP keeps its attributes, permissions and creation time. If anything goes wrong, it stays as it was.
 - With `CZ_ZIP_OVERWRITE_APPEND` the existing ZIP is changed in place. A name that is already in the ZIP is added a second time.
 
 **Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
@@ -97,6 +98,65 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 <!-- Note: The ZIP Information Methods (GetZipContents, GetZipFileCount, GetZipTotalSize, GetZipTotalBytes) are now implemented in the ZipReaderClass -->
 
+### Cancelling
+
+`CreateZipFile` and `ExtractZipFile` can be cancelled in three ways:
+
+- **The Cancel button** in the progress window. Esc and closing the window do the same. There is no confirmation.
+- **`Cancel()`**, for example from another thread.
+- **`IsCancelled()`**, if you override it.
+
+They normally stop within a tenth of a second, also halfway a large file. A read or write that Windows itself keeps waiting, on a lost network drive for example, has to end first.
+
+#### What is left
+
+| Operation | After a cancel |
+|---|---|
+| New ZIP | It is deleted |
+| Replacing a ZIP | The old ZIP is unchanged |
+| Adding to a ZIP | The entries it had, and the files that were completely added. It keeps its own comment |
+| Extracting | The files already extracted. The file in progress is not written, and an existing one stays as it was |
+
+`GetErrorCode()` is `CZ_ZIP_ERR_CANCELLED` (-215). `ExtractZipFile` returns that code too, and `CreateZipFile` returns the number of errors, which is then at least 1. A cancel that comes when all the work is already done has no effect: the result is complete and there is no error.
+
+If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed.
+
+#### When it cannot be cancelled
+
+`CreateZipFile` shows no button and ignores a cancel when it could not undo its work:
+
+- An existing ZIP has to be written directly, because a temporary file cannot be created in its folder, another program has the ZIP open, or the ZIP is a link or has more than one hard link.
+- Files are added to a ZIP with a directory that the library does not recognise.
+
+#### `Cancel`
+
+```clarion
+Cancel()
+```
+
+Stops the running operation. It returns at once; the operation ends a moment later. Without a running operation it does nothing: each operation starts by clearing an old request. It does not close the question about an existing file.
+
+The object must be the same one. An object declared with `,THREAD` has a separate copy in each thread, so another thread would cancel its own copy.
+
+#### `IsCancelled`
+
+```clarion
+IsCancelled(),BYTE,VIRTUAL
+```
+
+Override this to decide yourself. It is called about ten times a second, always on the thread that called `CreateZipFile` or `ExtractZipFile`, so it must be quick. Return TRUE to stop, otherwise the result of `PARENT.IsCancelled()`.
+
+```clarion
+MyZip     CLASS(ZipToolsClass)
+IsCancelled PROCEDURE(),BYTE,DERIVED
+          END
+
+MyZip.IsCancelled PROCEDURE()
+  CODE
+  IF CLOCK() > StopTime THEN RETURN TRUE.
+  RETURN PARENT.IsCancelled()
+```
+
 ### Error Handling
 
 #### `GetErrorMessage`
@@ -151,6 +211,9 @@ Trace(Message)
 
 ## Configuration Properties
 
+### `ShowCancelButton`
+
+TRUE (the default) shows a Cancel button in the progress window. With FALSE the window has no button, and Esc does nothing. `Cancel` and `IsCancelled` work either way.
 
 ### `ErrorFile`
 
@@ -170,7 +233,7 @@ ZIP comment, up to 1000 characters, used when `Options.Comment` is blank.
 Reset()
 ```
 
-Sets `Options.Threads` to 8, `Options.ShowProgress` to TRUE and `Options.Overwrite` to Ask, and clears `BaseFolder`, `Comment` and `ErrorFile`. It applies to the class's own `Options` property, not to an options group you declare yourself.
+Sets `Options.Threads` to 8, `Options.ShowProgress` to TRUE and `Options.Overwrite` to Ask, `ShowCancelButton` to TRUE, and clears `BaseFolder`, `Comment` and `ErrorFile`. It applies to the class's own `Options` property, not to an options group you declare yourself.
 
 ### `CompressionMethod`
 

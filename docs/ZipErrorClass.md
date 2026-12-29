@@ -102,6 +102,7 @@ The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT
 - `CZ_ZIP_ERR_TOO_LARGE` (-212): Size does not fit in the return value
 - `CZ_ZIP_ERR_DLL` (-213): `zlibwapi.dll` cannot be used, or a function is in neither zlib DLL
 - `CZ_ZIP_ERR_NAME` (-214): File name cannot be converted between code pages, or is too long
+- `CZ_ZIP_ERR_CANCELLED` (-215): The operation was cancelled
 
 ### ZipFileManager Error Codes
 - `CZ_ZIP_ERR_CREATE` (-1001): Failed to create ZIP
@@ -113,7 +114,7 @@ The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT
 - `CZ_ZIP_ERR_FILE_WRITE` (-1007): Failed to write file
 - `CZ_ZIP_ERR_DUPLICATE` (-1008): Two files would have the same name in the ZIP; only the first was added
 - `CZ_ZIP_ERR_FILE_TOO_LARGE` (-1009): File of about 4 GB or more, and `zlibwapi.dll` is too old for it
-- `CZ_ZIP_ERR_INCOMPLETE` (-1010): A file failed halfway; its entry in the ZIP is not complete
+- `CZ_ZIP_ERR_INCOMPLETE` (-1010): A file failed halfway; its entry in the ZIP is not complete. After a cancel also: a new ZIP could not be deleted
 
 ### Legacy Codes
 - `CZ_InputFileError` (1001), `CZ_OutputFileError` (1002), `CZ_OutOfMemoryError` (1003)
