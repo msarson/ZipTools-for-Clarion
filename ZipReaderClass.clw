@@ -764,9 +764,12 @@ AbsolutePath                CSTRING(FILE:MaxFilePath+1)  ! Absolute path to ZIP 
 FileHandle                  LONG
 
 FileInfoSplit               GROUP,OVER(FileInfo.DosDate)
-DateWord                      USHORT   ! upper 16 bits
-TimeWord                      USHORT   ! lower 16 bits
+TimeWord                      USHORT   ! lower 16 bits: hhhhhmmm mmmsssss (seconds / 2)
+DateWord                      USHORT   ! upper 16 bits: yyyyyyym mmmddddd (years since 1980)
                             END
+DosHigh                     LONG,AUTO
+DosMid                      LONG,AUTO
+DosLow                      LONG,AUTO
   CODE
    Self.Trace('GetZipContents: Start') 
   SetCursor(Cursor:Wait)
@@ -849,9 +852,23 @@ TimeWord                      USHORT   ! lower 16 bits
     ContentsQueue.compressed_size = FileInfo.compressed_size
     ContentsQueue.uncompressed_size = FileInfo.uncompressed_size
    
-   ! Extract date and time from DOS date
-    ContentsQueue.ZipFileDate = FileInfoSplit.DateWord
-    ContentsQueue.ZipFileTime = FileInfoSplit.TimeWord
+   ! Convert the DOS date and time to Clarion values; 0 if not valid
+    ContentsQueue.ZipFileDate = 0
+    ContentsQueue.ZipFileTime = 0
+    DosHigh = BSHIFT(FileInfoSplit.DateWord, -9) + 1980
+    DosMid  = BAND(BSHIFT(FileInfoSplit.DateWord, -5), 0Fh)
+    DosLow  = BAND(FileInfoSplit.DateWord, 1Fh)
+    IF DosMid >= 1 AND DosMid <= 12 AND DosLow >= 1
+      ContentsQueue.ZipFileDate = DATE(DosMid, DosLow, DosHigh)
+      ! DATE turns 31 February into a day in March
+      IF DAY(ContentsQueue.ZipFileDate) <> DosLow THEN ContentsQueue.ZipFileDate = 0.
+    END
+    DosHigh = BSHIFT(FileInfoSplit.TimeWord, -11)
+    DosMid  = BAND(BSHIFT(FileInfoSplit.TimeWord, -5), 3Fh)
+    DosLow  = BAND(FileInfoSplit.TimeWord, 1Fh) * 2
+    IF ContentsQueue.ZipFileDate AND DosHigh <= 23 AND DosMid <= 59 AND DosLow <= 59
+      ContentsQueue.ZipFileTime = ((DosHigh * 60 + DosMid) * 60 + DosLow) * 100 + 1
+    END
 
    
    ! Check if this is a directory entry (ends with '/' or '\')
