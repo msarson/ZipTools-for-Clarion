@@ -269,6 +269,16 @@ unzGetCurrentFileSize(LONG unzFile, *REAL UncompressedSize)
 
 **Returns:** 0 on success, error code on failure
 
+#### `HasFileSize64`
+
+Tells if `unzGetCurrentFileSize` gives the whole size of a file over 4 GB. With an older `zlibwapi.dll` it can be only the low 32 bits.
+
+```clarion
+HasFileSize64(),BYTE
+```
+
+**Returns:** TRUE if the DLL gives the whole size
+
 #### `unzOpenCurrentFilePassword`
 
 Opens the current file in the ZIP archive for reading with password.
@@ -424,6 +434,7 @@ The wrapper also provides access to several Windows API functions for file opera
 - `UpperCase`: Makes a name upper case the way Windows compares file names, including accented letters. A letter whose capital is not in the code page stays as it is, and the length never changes
 - `IsMultiByte`: Tells if the Windows code page has characters of more than one byte (Japanese, Chinese, Korean or UTF-8)
 - `IsCharStart`, `FindText`, `LastBackslash`, `EndsInBackslash`: Search a name or path without taking the second byte of a Japanese, Chinese or Korean character for a backslash or `|`
+- `NextChar`: Position of the next character in a name, which can be more than one byte further
 - `FlushFileBuffers`: Flushes file buffers to disk
 - `MemCpy`: Copies memory from one location to another
 - `ODS`: Outputs a debug string

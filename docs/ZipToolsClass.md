@@ -102,9 +102,95 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 <!-- Note: The ZIP Information Methods (GetZipContents, GetZipFileCount, GetZipTotalSize, GetZipTotalBytes) are now implemented in the ZipReaderClass -->
 
+#### `ExtractFiles`
+
+Extracts only the files you choose, with a pattern or with a queue.
+
+```clarion
+ExtractFiles(*UnzipOptionsType Options, STRING Pattern)
+ExtractFiles(*UnzipOptionsType Options, *ZipQueueType Files)
+```
+
+```clarion
+Result = MyZip.ExtractFiles(UnzipOpts, '*.txt|docs/')
+```
+
+The options are those of `ExtractZipFile`, and work the same for every chosen file. Folders in the paths are kept. Files that are not chosen are skipped: a damaged file or an unsafe name among them is not an error.
+
+**Pattern:** one or more patterns, separated by `|`. `*` stands for any text, also with slashes in it, and `?` for one character.
+
+| Pattern | Extracts |
+|---|---|
+| `*.txt` | Every file with this extension, in any folder |
+| `readme.txt` | Every file with this name, in any folder |
+| `docs/*.txt` | The `.txt` files in the folder `docs` and the folders in it |
+| `docs/` | Everything in the folder `docs` |
+| `/readme.txt`, `/*.txt` | Only files that are not in a folder |
+| `*/docs/` | Everything in each folder `docs` that is inside another folder |
+
+- Without a slash, a pattern is compared with the file name; with a slash, with the whole path. `/` and `\` are the same.
+- Upper and lower case are the same, also for accented letters.
+- `?` also matches a slash.
+- The pattern `/` means everything.
+- A folder itself, such as an empty one, has no file name. Of the patterns without a slash, only `*` includes it.
+- Spaces at the end of a pattern are ignored.
+- A name that this PC cannot use (error -214) never matches. If the ZIP has one, the files that do match are extracted, and the error is then -214.
+
+**Queue:** records from [`GetZipContents`](ZipReaderClass.md#getzipcontents). Delete the ones you do not want, or make a queue yourself.
+
+```clarion
+IF MyZip.Reader.GetZipContents(ZipFile, ContentsQ)
+  LOOP i = RECORDS(ContentsQ) TO 1 BY -1
+    GET(ContentsQ, i)
+    IF ContentsQ.uncompressed_size > 1000000 THEN DELETE(ContentsQ).
+  END
+  Result = MyZip.ExtractFiles(UnzipOpts, ContentsQ)
+END
+```
+
+- Only `ZipFileName` is used. It must be exactly the name in the ZIP, including case, slashes and spaces at the end.
+- The order of the records does not matter, and a name can be there twice.
+- A record for a folder makes only that folder, and does not extract the files in it.
+- The records and the position of the queue do not change. In the record buffer only the fields of `ZipQueueType` are put back: fields that you added yourself can hold another value afterwards.
+
+**Returns:** 0 on success, error code on failure. `ErrorFile` is the file or pattern it is about. If there are several problems, you get the first of these:
+
+1. An error while extracting, as with `ExtractZipFile`
+2. `CZ_ZIP_ERR_NOT_FOUND` (-216): a pattern matches nothing, or a record is not in the ZIP. The other files are extracted, and `ErrorFile` is the first one that was not found
+3. `CZ_ZIP_ERR_NAME` (-214): see above, only with a pattern
+4. `CZ_ZIP_ERR_FILE_EXISTS` (-1002): existing files were kept
+
+A blank pattern, a pattern of more than 260 characters between two `|`, and an empty queue give -209. Nothing is extracted then. If the program closes before the end, the result is -215.
+
+#### `TestZipFile`
+
+Checks a ZIP without extracting it: reads every file completely, and compares its size and CRC with what the ZIP says. Nothing is written to disk.
+
+```clarion
+TestZipFile(*UnzipOptionsType Options)
+```
+
+```clarion
+UnzipOpts.ZipName = 'C:\Backup\Archive.zip'
+UnzipOpts.ShowProgress = TRUE
+IF MyZip.TestZipFile(UnzipOpts) <> 0
+  MESSAGE('The ZIP is not good: ' & MyZip.ErrorFile & '|' & MyZip.GetErrorMessage())
+END
+```
+
+**Parameters:**
+- `Options`: Only `ZipName`, `Password` and `ShowProgress` are used
+
+**Returns:** 0 if every file is good, otherwise the error code that extracting that file gives. The test stops at the first damaged file, and `ErrorFile` is its name. It is blank if the ZIP itself cannot be opened or its list of files is damaged.
+
+- A ZIP with a password needs the password: a missing one gives -209, a wrong one is reported as damage.
+- The number of files must be what the ZIP says: if not, the error is -103. The number is not checked if the end of the ZIP is in a form that this library does not know.
+- Not checked: names, so a ZIP can be good and still have a name that `ExtractZipFile` refuses, and folder entries without data. If `zlibwapi.dll` does not have the function `unzGetCurrentFileInfo64`, a size that is wrong by exactly 4 GB is not noticed.
+- If the program closes before the end, the result is -215.
+
 ### Cancelling
 
-`CreateZipFile` and `ExtractZipFile` can be cancelled in three ways:
+`CreateZipFile`, `ExtractZipFile`, `ExtractFiles` and `TestZipFile` can be cancelled in three ways:
 
 - **The Cancel button** in the progress window. Esc and closing the window do the same. There is no confirmation.
 - **`Cancel()`**, for example from another thread.
@@ -120,8 +206,9 @@ They normally stop within a tenth of a second, also halfway a large file. A read
 | Replacing a ZIP | The old ZIP is unchanged |
 | Adding to a ZIP | The entries it had, and the files that were completely added. It keeps its own comment |
 | Extracting | The files already extracted. The file in progress is not written, and an existing one stays as it was |
+| Testing | Nothing was written |
 
-`GetErrorCode()` is `CZ_ZIP_ERR_CANCELLED` (-215). `ExtractZipFile` returns that code too, and `CreateZipFile` returns the number of errors, which is then at least 1. A cancel that comes when all the work is already done has no effect: the result is complete and there is no error.
+`GetErrorCode()` is `CZ_ZIP_ERR_CANCELLED` (-215). The methods that extract or test return that code too, and `CreateZipFile` returns the number of errors, which is then at least 1. A cancel that comes when all the work is already done has no effect: the result is complete and there is no error.
 
 If the ZIP could not be cleaned up you do not get -215 but the real problem: -1010 if an incomplete entry or a new ZIP is left (see `ErrorFile`), or -1005 if a ZIP that was added to could not be closed.
 
@@ -148,7 +235,7 @@ The object must be the same one. An object declared with `,THREAD` has a separat
 IsCancelled(),BYTE,VIRTUAL
 ```
 
-Override this to decide yourself. It is called about ten times a second, always on the thread that called `CreateZipFile` or `ExtractZipFile`, so it must be quick. Return TRUE to stop, otherwise the result of `PARENT.IsCancelled()`.
+Override this to decide yourself. It is called about ten times a second, always on the thread that called the running method, so it must be quick. Return TRUE to stop, otherwise the result of `PARENT.IsCancelled()`.
 
 ```clarion
 MyZip     CLASS(ZipToolsClass)
@@ -221,7 +308,7 @@ TRUE (the default) shows a Cancel button in the progress window. With FALSE the 
 
 ### `ErrorFile`
 
-After `CreateZipFile`, the file the error code is about. Blank if there is none.
+After `CreateZipFile`, `ExtractFiles` and `TestZipFile`, the file the error code is about; after `ExtractFiles` it can also be a pattern. Blank if there is none. `ExtractZipFile` does not set or clear it.
 
 ### `BaseFolder`
 

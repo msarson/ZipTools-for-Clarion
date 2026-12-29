@@ -144,6 +144,28 @@ ELSE
 END
 ```
 
+### Extracting Only Some Files
+
+```clarion
+! Every .txt file, and everything in the folder docs
+Result = MyZip.ExtractFiles(UnzipOpts, '*.txt|docs/')
+
+! The records of a queue that GetZipContents filled
+Result = MyZip.ExtractFiles(UnzipOpts, ContentsQ)
+```
+
+If a pattern matches nothing, or a record is not in the ZIP, the other files are extracted and the error is `CZ_ZIP_ERR_NOT_FOUND` (-216). See [ExtractFiles](docs/ZipToolsClass.md#extractfiles).
+
+### Testing a ZIP
+
+```clarion
+! Reads and checks every file, and writes nothing
+IF MyZip.TestZipFile(UnzipOpts) <> 0
+  MESSAGE('Damaged: ' & MyZip.ErrorFile & '|' & MyZip.GetErrorMessage())
+END
+```
+
+See [TestZipFile](docs/ZipToolsClass.md#testzipfile).
 
 ## Options Structures
 
@@ -154,6 +176,8 @@ The library uses two main options structures to control ZIP operations:
 - **Multi-threaded compression** for improved performance
 - **Password protection** for secure archives
 - **Progress reporting** with customizable UI
+- **Extracting only the files you choose**, with a pattern or a queue
+- **Testing a ZIP** without extracting it
 - **Cancelling** with a button, from another thread or from your own code
 - **Adaptive compression** that optimizes based on file type
 - **Dynamic string handling** with the ZipStringUtilsClass for efficient path operations
@@ -214,7 +238,7 @@ ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive
 
 ### UnzipOptionsType
 
-Used for extracting ZIP files with `ExtractZipFile`:
+Used for `ExtractZipFile`, `ExtractFiles` and `TestZipFile`:
 
 ```clarion
 UnzipOpts LIKE(UnzipOptionsType)

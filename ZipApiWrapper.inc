@@ -112,6 +112,7 @@ unzGoToNextFile         PROCEDURE(LONG unzFile),LONG
 unzOpenCurrentFilePassword PROCEDURE(LONG unzFile, *CSTRING password),LONG
 unzGetCurrentFileInfo PROCEDURE(LONG unzFile, *UnzipFileInfoType pfile_info, *CSTRING filename, ULONG filenameBufferSize, <LONG extraField>, ULONG extraFieldBufferSize, <LONG comment>, ULONG commentBufferSize),LONG
 unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize),LONG
+HasFileSize64           PROCEDURE(),BYTE
 unzOpenCurrentFile      PROCEDURE(LONG unzFile),LONG
 unzReadCurrentFile      PROCEDURE(LONG unzFile, *STRING buf, ULONG len),LONG
 unzCloseCurrentFile     PROCEDURE(LONG unzFile),LONG,PROC
@@ -143,6 +144,7 @@ IsCharStart             PROCEDURE(STRING AnyText, LONG Pos),BYTE
 FindText                PROCEDURE(STRING Find, STRING AnyText, LONG Start=1),LONG
 LastBackslash           PROCEDURE(STRING Path),LONG
 EndsInBackslash         PROCEDURE(STRING Path),BYTE
+NextChar                PROCEDURE(*CSTRING AnyText, LONG Pos),LONG
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC
 ODS                     PROCEDURE(*CSTRING lpOutputString)
 WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG

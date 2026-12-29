@@ -178,7 +178,8 @@ ZipToolsClass.Reset    PROCEDURE()
  SELF.ErrorFile = ''
 
 !--------------------------------------------------------------------
-! Cancel - Stops the CreateZipFile or ExtractZipFile that this object is running
+! Cancel - Stops the operation that this object is running: CreateZipFile,
+! ExtractZipFile, ExtractFiles or TestZipFile
 !
 ! Only sets a flag, so any thread can call it; it returns at once. The operation
 ! itself ends a moment later, with error CZ_ZIP_ERR_CANCELLED. The next operation
@@ -191,9 +192,10 @@ ZipToolsClass.Cancel  PROCEDURE()
 !--------------------------------------------------------------------
 ! IsCancelled - Tells whether the running operation must stop
 !
-! Called about 10 times a second, on the thread that called CreateZipFile or
-! ExtractZipFile. A derived class can return TRUE here to stop the operation. It
-! must be quick. Returning FALSE does not undo a call to Cancel.
+! Called about 10 times a second, on the thread that called CreateZipFile,
+! ExtractZipFile, ExtractFiles or TestZipFile. A derived class can return TRUE
+! here to stop the operation. It must be quick. Returning FALSE does not undo a
+! call to Cancel.
 !--------------------------------------------------------------------
 ZipToolsClass.IsCancelled PROCEDURE()
   CODE
@@ -229,35 +231,93 @@ ZipToolsClass.CheckCancel PROCEDURE()
 !   0 on success, error code on failure
 !--------------------------------------------------------------------
 ZipToolsClass.ExtractZipFile PROCEDURE(*UnzipOptionsType Options)
-Result                   LONG
+Result                   LONG,AUTO
+  CODE
+  SELF.StartReading('ExtractZipFile', Options)
+  Result = Self.Reader.ExtractZipFile(Options)
+  RETURN SELF.EndReading('ExtractZipFile', Result)
+
+!--------------------------------------------------------------------
+! ExtractFiles - Extracts only the files that match a pattern
+!
+! Parameters:
+!   Options - UnzipOptions structure containing extraction settings
+!   Pattern - One or more patterns with * and ?, separated by |
+!
+! Returns:
+!   0 on success, error code on failure. CZ_ZIP_ERR_NOT_FOUND if a pattern matches
+!   nothing: the other files are extracted, and ErrorFile is the first such pattern
+!--------------------------------------------------------------------
+ZipToolsClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, STRING Pattern)
+Result                   LONG,AUTO
+  CODE
+  SELF.StartReading('ExtractFiles', Options)
+  Result = Self.Reader.ExtractFiles(Options, Pattern)
+  Self.ErrorFile = Self.Reader.ErrorFile
+  RETURN SELF.EndReading('ExtractFiles', Result)
+
+!--------------------------------------------------------------------
+! ExtractFiles - Extracts only the entries in a queue
+!
+! Parameters:
+!   Options - UnzipOptions structure containing extraction settings
+!   Files   - Records from Reader.GetZipContents. It is not changed
+!
+! Returns:
+!   0 on success, error code on failure. CZ_ZIP_ERR_NOT_FOUND if a record is not in
+!   the ZIP: the other files are extracted, and ErrorFile is the first such name
+!--------------------------------------------------------------------
+ZipToolsClass.ExtractFiles PROCEDURE(*UnzipOptionsType Options, *ZipQueueType Files)
+Result                   LONG,AUTO
+  CODE
+  SELF.StartReading('ExtractFiles', Options)
+  Result = Self.Reader.ExtractFiles(Options, Files)
+  Self.ErrorFile = Self.Reader.ErrorFile
+  RETURN SELF.EndReading('ExtractFiles', Result)
+
+!--------------------------------------------------------------------
+! TestZipFile - Checks every entry of a ZIP without writing anything
+!
+! Parameters:
+!   Options - Only ZipName, Password and ShowProgress are used
+!
+! Returns:
+!   0 if every entry is good, otherwise the error that extraction would give.
+!   It stops at the first damaged entry: ErrorFile is its name
+!--------------------------------------------------------------------
+ZipToolsClass.TestZipFile PROCEDURE(*UnzipOptionsType Options)
+Result                   LONG,AUTO
+  CODE
+  SELF.StartReading('TestZipFile', Options)
+  Result = Self.Reader.TestZipFile(Options)
+  Self.ErrorFile = Self.Reader.ErrorFile
+  RETURN SELF.EndReading('TestZipFile', Result)
+
+! Prepares the Reader for one of the methods above
+ZipToolsClass.StartReading PROCEDURE(STRING Method, *UnzipOptionsType Options)
   CODE
   SELF.CancelRequest = FALSE                         ! an earlier request does not count
   SELF.LastAsked = 0
-  ! Store options and delegate to the Reader class
   Self.UnzipOptions = Options
   Self.Reader.UnzipOptions = Options
-  
-  ! Log extraction start
-  Self.Trace('ExtractZipFile: Starting extraction from ' & Options.ZipName & ' to ' & Options.OutputFolder)
-  
-  ! Perform extraction through Reader class
   Self.Reader.Owner &= SELF                          ! it asks this object whether to stop
-  Result = Self.Reader.ExtractZipFile(Options)
-  Self.Reader.Owner &= NULL
+  IF Method = 'TestZipFile'
+    Self.Trace(Method & ': Start testing ' & Options.ZipName)
+  ELSE
+    Self.Trace(Method & ': Start extracting from ' & Options.ZipName & ' to ' & Options.OutputFolder)
+  END
 
+! Takes the error code from the Reader and returns it
+ZipToolsClass.EndReading PROCEDURE(STRING Method, LONG Result)
+  CODE
+  Self.Reader.Owner &= NULL
   ! The Reader records errors on its OWN ZipErrorClass instance. Surface it on
   ! the main class so the caller's GetErrorCode()/GetErrorMessage() report the
   ! real cause instead of a stale (or zero "Success") code. SetError with
   ! CZ_Z_OK simply clears it on a clean extraction.
-  Self.Errors.SetError('ExtractZipFile', Self.Reader.Errors.GetErrorCode())
-
-  ! Log extraction completion
-  Self.Trace('ExtractZipFile: Completed extraction from ' & Options.ZipName & ' to ' & Options.OutputFolder)
-  Self.Trace('ExtractZipFile: Result = ' & Result)
-
-  ! Return the error code from the error handler
+  Self.Errors.SetError(Method, Self.Reader.Errors.GetErrorCode())
+  Self.Trace(Method & ': Result = ' & Result)
   RETURN Self.Errors.GetErrorCode()
-  
 
 
 

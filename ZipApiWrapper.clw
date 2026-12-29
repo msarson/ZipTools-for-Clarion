@@ -754,6 +754,13 @@ RetValue                                LONG
 
   RETURN RetValue
 
+! Tells if unzGetCurrentFileSize gives the whole size. With an older DLL it can be
+! only the low 32 bits
+ZipApiWrapper.HasFileSize64   PROCEDURE()
+  CODE
+  IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN FALSE.
+  RETURN CHOOSE(fp_unzGetCurrentFileInfo64 <> 0, TRUE, FALSE)
+
 ! Gets the uncompressed size of the current entry, also above 4 GB (Zip64).
 ! Returns CZ_ZIP_ERR_DLL if the DLL is too old to give a size above 4 GB
 ZipApiWrapper.unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize)
@@ -1054,6 +1061,27 @@ ZipApiWrapper.EndsInBackslash PROCEDURE(STRING Path)
   IF LEN(Path) = 0 THEN RETURN FALSE.
   IF Path[LEN(Path)] <> '\' THEN RETURN FALSE.
   RETURN SELF.IsCharStart(Path, LEN(Path))
+
+! Position of the character after the one that starts at Pos
+ZipApiWrapper.NextChar    PROCEDURE(*CSTRING AnyText, LONG Pos)
+First                   LONG,AUTO
+CharLen                 LONG(1)
+i                       LONG,AUTO
+  CODE
+  First = VAL(AnyText[Pos])
+  IF First < 80h THEN RETURN Pos + 1.
+  IF cz_IsDBCSLeadByte(First)
+    IF VAL(AnyText[Pos + 1]) >= 40h THEN CharLen = 2.        ! Otherwise an invalid byte, or the end of the text
+  ELSIF First >= 0C2h AND cz_GetACP() = CZ_CP_UTF8
+    CharLen = CHOOSE(First < 0E0h, 2, CHOOSE(First < 0F0h, 3, 4))
+    LOOP i = 1 TO CharLen - 1
+      IF BAND(VAL(AnyText[Pos + i]), 0C0h) <> 80h            ! Not a valid character
+        CharLen = 1
+        BREAK
+      END
+    END
+  END
+  RETURN Pos + CharLen
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG

@@ -8,7 +8,8 @@ The `ZipReaderClass` provides the core functionality for working with existing Z
 
 - Opens and reads ZIP files
 - Lists the contents of ZIP archives
-- Extracts files from ZIP archives
+- Extracts all files from ZIP archives, or only chosen ones
+- Tests ZIP archives without extracting them
 - Handles password-protected ZIP files
 - Provides information about ZIP contents
 
@@ -52,6 +53,25 @@ ExtractZipFile(*UnzipOptionsType Options)
 Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese, Korean or UTF-8 code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
 
 The progress window has a Cancel button. A cancelled extraction returns -215: extracted files stay, and the file in progress is not written. To cancel from code, or to leave the button out, use `ZipToolsClass`: see [Cancelling](ZipToolsClass.md#cancelling). If the program closes while extracting, the result is also -215.
+
+### `ExtractFiles`
+
+Extracts only the files that match a pattern, or that are in a queue.
+
+```clarion
+ExtractFiles(*UnzipOptionsType Options, STRING Pattern)
+ExtractFiles(*UnzipOptionsType Options, *ZipQueueType Files)
+```
+
+### `TestZipFile`
+
+Reads and checks every file in a ZIP without writing anything.
+
+```clarion
+TestZipFile(*UnzipOptionsType Options)
+```
+
+`ZipToolsClass` has the same methods and describes them: see [ExtractFiles](ZipToolsClass.md#extractfiles) and [TestZipFile](ZipToolsClass.md#testzipfile). Called on the reader, the file that the error is about is in `Reader.ErrorFile`.
 
 ### `GetZipContents`
 
@@ -116,7 +136,7 @@ GetZipTotalBytes(*STRING ZipFileName)
 
 ### Errors
 
-The reader has its own error object. After calling a `Reader` method directly, read the error from `MyZip.Reader.Errors`. `MyZip.ExtractZipFile` also copies it to `MyZip.Errors`.
+The reader has its own error object. After calling a `Reader` method directly, read the error from `MyZip.Reader.Errors`. `MyZip.ExtractZipFile`, `MyZip.ExtractFiles` and `MyZip.TestZipFile` also copy it to `MyZip.Errors`.
 
 ### `Trace`
 
