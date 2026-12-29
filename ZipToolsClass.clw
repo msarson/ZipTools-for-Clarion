@@ -271,12 +271,14 @@ FileUtility                 ZipFileUtilitiesClass
 Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                             END
-TotalFileSize               ULONG 
+TotalFileSize               ULONG
+ZipComment                  CSTRING(1001)            ! blank keeps the comment of a zip that is appended to
   CODE
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
   Self.Errors.SetError('CreateZipFile: Start', CZ_Z_OK)
   Self.Options = Options
+  ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
   IF Self.Options.Threads < 1
     ThreadCount = 1
   ELSIF Self.Options.Threads > MAX_THREADS
@@ -352,7 +354,7 @@ TotalFileSize               ULONG
   ! Setup Mutex
   ZipMutex &= NewMutex()
   IF ZipMutex &= NULL
-    SELF.ZipApi.zipClose(zipFH, Self.Comment)
+    SELF.ZipApi.zipClose(zipFH, ZipComment)
     Self.Errors.SetError('CreateZipFile: NewMutex failed', CZ_ZIP_INTERNALERROR)
     MESSAGE('Failed to create mutex', 'Error')
     RETURN 1
@@ -483,7 +485,7 @@ TotalFileSize               ULONG
   END
 
   ! zipClose writes the central directory: if it fails the archive is unreadable
-  IF SELF.ZipApi.zipClose(zipFH, Self.Comment) <> CZ_ZIP_OK
+  IF SELF.ZipApi.zipClose(zipFH, ZipComment) <> CZ_ZIP_OK
     ErrorCount += 1
     IF Self.Errors.GetErrorCode() = CZ_Z_OK          ! keep an earlier write error: it is the cause
       Self.Errors.SetError('CreateZipFile: zipClose failed', CZ_ZIP_ERR_FILE_CLOSE)
