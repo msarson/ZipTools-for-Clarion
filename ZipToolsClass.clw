@@ -257,7 +257,6 @@ Ref                           &ZipWorkerClass
 ZipMutex                    &IMutex
 AllCompleted                BYTE
 FilesDone                   LONG
-NotifyCode                  UNSIGNED
 StartErrors                 LONG                     ! workers that could not be created
 w                           LONG
 ThreadCount                 LONG(8)
@@ -409,11 +408,6 @@ TotalFileSize               ULONG
     OF EVENT:Notify
       ! Only a wake-up. Notifications go to whichever window is on top of this
       ! thread, so one can be missed; the results are read from the workers.
-      IF NOTIFICATION(NotifyCode)
-        IF NotifyCode = CZ_ZIP_NOTIFY:ThreadError
-          ErrorCount += 1
-        END
-      END
     END
 
     ! Checked on every event, so the timer notices completion when no
@@ -852,7 +846,6 @@ FileExt                 CSTRING(10)  ! For storing file extension
      ThreadContext.Errors.SetError('CreateZipFile: Thread encountered an error while compressing file ', Result)
      ThreadContext.ErrorCount += 1
      ThreadContext.FilesDone += 1
-     NOTIFY(CZ_ZIP_NOTIFY:ThreadError, ThreadContext.CallerThread, i)
      CYCLE
    END
    
@@ -903,8 +896,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
    END
    
    IF Result <> 0
+     ThreadContext.Errors.SetError('CreateZipFile: Thread failed to write ' & ThreadContext.FileQueue.ZipFileName, Result)
      ThreadContext.ErrorCount += 1
-     NOTIFY(CZ_ZIP_NOTIFY:ThreadError, ThreadContext.CallerThread, i)
    END
    
    ProcessedFiles += 1
