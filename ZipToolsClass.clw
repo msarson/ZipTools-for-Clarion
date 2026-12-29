@@ -386,10 +386,17 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     GET(FileQueue, i)
     WorkQueue = FileQueue
     WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
+    ! The base folder is decided here, for this check and for the worker. A record's own
+    ! base folder does not count if it is not the file's: then it was left from another file
+    IF WorkQueue.BaseFolder = '' OR |
+       NOT Self.StringUtils.IsInFolder(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
+      WorkQueue.BaseFolder = Self.BaseFolder
+    END
     CLEAR(Names)
-    ! Compared without case, because Windows cannot extract both a.txt and A.TXT
-    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, |
-      CHOOSE(WorkQueue.BaseFolder = '', Self.BaseFolder, WorkQueue.BaseFolder), WorkQueue.IsFolder))
+    ! Compared without case, because Windows cannot extract both a.txt and A.TXT. The first
+    ! record with a name claims it, even if its file then cannot be opened
+    Names.EntryName = Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
+    Self.ZipApi.UpperCase(Names.EntryName)
     GET(Names, Names.EntryName)
     IF NOT ERRORCODE()
       IF WorkQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
@@ -865,10 +872,9 @@ FileExt                CSTRING(10)  ! For storing file extension
    zip_fileinfo.internal_fa      = 0
    zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)
 
-   ! Relative path
+   ! Relative path. CreateZipFile has put the base folder to use in the record
    RelativePath = ThreadContext.StringUtils.GetEntryName(ThreadContext.FileQueue.ZipFileName, |
-     CHOOSE(ThreadContext.FileQueue.BaseFolder = '', ThreadContext.BaseFolder, ThreadContext.FileQueue.BaseFolder), |
-     ThreadContext.FileQueue.IsFolder)
+     ThreadContext.FileQueue.BaseFolder, ThreadContext.FileQueue.IsFolder)
    IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
 
    ! The zip is locked inside AddFileToZip

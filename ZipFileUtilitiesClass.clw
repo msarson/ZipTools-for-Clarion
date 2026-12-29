@@ -122,7 +122,8 @@ CurrentPath                     CSTRING(File:MaxFilePath + 1)  ! To store curren
 ! AddZipFolder - Adds a folder and everything under it to the queue
 !
 ! Parameters:
-!   FolderPath - Folder to add (a trailing backslash is added if missing)
+!   FolderPath - Folder to add. A trailing backslash is added if missing, and
+!                "." and ".." parts are resolved
 !   FileQueue - Queue to add to
 !   IncludeBaseFolder - TRUE to keep the folder's own name in entry names
 !   BaseFolder - Returns the path to strip from queue names to make entry names
@@ -138,6 +139,7 @@ Pos                             LONG,AUTO
   IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
     FolderPath = CLIP(FolderPath) & '\'
   END
+  FolderPath = SELF.StringUtils.ResolvePath(FolderPath)   ! C:\a\b\.. is C:\a, whose name is "a"
   BasePath = FolderPath
 
   IF IncludeBaseFolder
@@ -293,6 +295,7 @@ SlashPos                            LONG,AUTO
     END
   END
   
+  CLEAR(FileQueue)        ! a caller may reuse the buffer: it must not keep this BaseFolder
   RETURN FileCount
 
 ZipFileUtilitiesClass.PathOnly    PROCEDURE(<STRING fPath>)

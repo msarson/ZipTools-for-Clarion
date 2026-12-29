@@ -136,6 +136,7 @@ GetFileAttributes       PROCEDURE(*CSTRING lpFileName),LONG
 ReplaceFile             PROCEDURE(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags),BOOL
 MoveFileEx              PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL
 GetFullPathName         PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer),ULONG
+UpperCase               PROCEDURE(*CSTRING AnyName)
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC
 ODS                     PROCEDURE(*CSTRING lpOutputString)
 WaitForThread           PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1),LONG

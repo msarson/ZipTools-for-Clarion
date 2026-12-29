@@ -76,6 +76,7 @@
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
+              cz_CharUpperBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharUpperBuffA')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
               cz_ODS(*CSTRING lpOutputString),RAW,PASCAL,NAME('OutputDebugStringA')
               cz_WaitForThread(LONG hHandle, LONG dwMilliseconds),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
@@ -916,6 +917,11 @@ ZipApiWrapper.MoveFileEx  PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewF
 ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
   CODE
   RETURN cz_GetFullPathName(lpFileName, SIZE(lpBuffer), lpBuffer, CZ_NULL)
+
+! Makes a name upper case the way Windows does: unlike UPPER(), also accented letters
+ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
+  CODE
+  IF LEN(AnyName) > 0 THEN cz_CharUpperBuff(ADDRESS(AnyName), LEN(AnyName)).
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG

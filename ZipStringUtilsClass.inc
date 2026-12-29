@@ -1,3 +1,5 @@
+    INCLUDE('ZipAPIWrapper.inc'),ONCE
+
 ZipStringUtilsClass   CLASS,TYPE,MODULE('ZipStringUtilsClass.CLW'),LINK('ZipStringUtilsClass.CLW')
 
 ! Public interface
@@ -18,13 +20,18 @@ EnsureTrailingSlash     PROCEDURE(STRING path),STRING
 GetFileNameOnly         PROCEDURE(STRING path),STRING
 GetPathOnly             PROCEDURE(STRING path),STRING
 GetEntryName            PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
+IsInFolder              PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),BYTE
+ResolvePath             PROCEDURE(STRING path, BYTE always=FALSE),STRING
 
 ! Private state
 Buffer                  &STRING,PRIVATE
 Capacity                LONG,PRIVATE
 Length                  LONG,PRIVATE
+ZipApi                  &ZipAPIWrapper,PRIVATE
 
 ! Private helpers
 EnsureCap               PROCEDURE(LONG newCap),PRIVATE
+SplitPath               PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder, *CSTRING FullName, *CSTRING Prefix),BYTE,PRIVATE
+NeedsFullPath           PROCEDURE(*CSTRING path),BYTE,PRIVATE
 
                       END
