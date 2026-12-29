@@ -17,6 +17,7 @@ NormalizePath           PROCEDURE(STRING path),STRING
 EnsureTrailingSlash     PROCEDURE(STRING path),STRING
 GetFileNameOnly         PROCEDURE(STRING path),STRING
 GetPathOnly             PROCEDURE(STRING path),STRING
+GetEntryName            PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
 
 ! Private state
 Buffer                  &STRING,PRIVATE

@@ -150,7 +150,16 @@ Pos                             LONG,AUTO
     END
   END
 
-  ! When BasePath equals FolderPath the folder itself is not added to the queue
+  ! When BasePath equals FolderPath the folder itself has no entry name, so it is not added
+  IF BasePath <> FolderPath
+    CLEAR(FileQueue)
+    FileQueue.ZipFileName = FolderPath
+    FileQueue.ZipFileDate = TODAY()
+    FileQueue.ZipFileTime = CLOCK()
+    FileQueue.IsFolder = 1
+    FileQueue.BaseFolder = BasePath
+    ADD(FileQueue)
+  END
   Self.ScanFolderRecursively(FolderPath, FileQueue, BasePath, BaseFolder)
 
 ZipFileUtilitiesClass.SelectFolder PROCEDURE(String Title, String FileTypeSelection)
@@ -205,7 +214,6 @@ RelativePath                        CSTRING(FILE:MaxFilePath+1)
 FileCount                           LONG,AUTO
 BasePathLen                         LONG,AUTO
 LocalBasePath                       CSTRING(FILE:MaxFilePath+1)
-SkipBaseFolder                      BYTE,AUTO
 BatchSize                           LONG(100)  ! Process files in batches for better performance
 BatchCount                          LONG,AUTO
 ParentPath                          CSTRING(FILE:MaxFilePath+1)
@@ -220,8 +228,6 @@ SlashPos                            LONG,AUTO
   END
   
   ! Base path determination for proper subfolder handling
-  SkipBaseFolder = FALSE
-  
   IF OMITTED(BasePath)
     LocalBasePath = FolderPath
     ! Store the base folder path in the class property for use in ProcessFileForZip
@@ -230,25 +236,11 @@ SlashPos                            LONG,AUTO
     LocalBasePath = BasePath
     ! Store the base folder path in the class property for use in ProcessFileForZip
     BaseFolder = BasePath
-    ! Check if BasePath equals FolderPath (meaning we should skip the base folder)
-    IF CLIP(LocalBasePath) = CLIP(FolderPath)
-      SkipBaseFolder = TRUE
-    END
   END
   BasePathLen = LEN(CLIP(LocalBasePath))
-  
-  ! Add the folder itself to the queue only if we're not skipping the base folder
-  IF NOT SkipBaseFolder
-    FileQueue.ZipFileName = FolderPath
-    FileQueue.ZipFileDate = TODAY()
-    FileQueue.ZipFileTime = CLOCK()
-    FileQueue.uncompressed_size = 0
-    FileQueue.compressed_size = 0
-    CLEAR(FileQueue.crc)
-    FileQueue.IsFolder = 1
-    ADD(FileQueue)
-  END
-  
+
+  ! The caller has already queued FolderPath itself
+
   ! Optimized file scanning - use batch processing
   DIRECTORY(FolderFiles, FolderPath & '*.*', ff_:NORMAL+ff_:HIDDEN+ff_:SYSTEM+ff_:DIRECTORY)
   BatchCount = 0
@@ -274,25 +266,23 @@ SlashPos                            LONG,AUTO
       END
       
       ! Add this folder to the queue even if it's empty
+      CLEAR(FileQueue)
       FileQueue.ZipFileName = SubFolderPath
       FileQueue.ZipFileDate = ff:date
       FileQueue.ZipFileTime = ff:time
-      FileQueue.uncompressed_size = 0
-      FileQueue.compressed_size = 0
-      CLEAR(FileQueue.crc)
       FileQueue.IsFolder = 1
+      FileQueue.BaseFolder = LocalBasePath
       ADD(FileQueue)
       
       FileCount += Self.ScanFolderRecursively(SubFolderPath, FileQueue, LocalBasePath, BaseFolder)
     ELSE
       ! It's a file, add it to the queue - simplified relative path calculation
+      CLEAR(FileQueue)
       FileQueue.ZipFileName = FullPath
       FileQueue.ZipFileDate = ff:date
       FileQueue.ZipFileTime = ff:time
       FileQueue.uncompressed_size = ff:size
-      FileQueue.compressed_size = 0
-      CLEAR(FileQueue.crc)
-      FileQueue.IsFolder = 0
+      FileQueue.BaseFolder = LocalBasePath
       ADD(FileQueue)
       FileCount += 1
       BatchCount += 1

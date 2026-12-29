@@ -30,10 +30,11 @@ FileQueue           &ZipQueueType       ! Reference to the file queue
 StartTime           LONG        ! Thread start time (for timing measurements)
 EndTime             LONG        ! Thread end time (for timing measurements)
 ElapsedTime         REAL        ! Elapsed time in seconds
-RawBuf              &STRING     ! Buffer for raw file data
-RawCap              ULONG       ! Capacity of raw buffer
-CompBuf             &STRING     ! Buffer for compressed data
-CompCap             ULONG       ! Capacity of compressed buffer
+RawBuf              &STRING     ! No longer used, always NULL
+RawCap              ULONG       ! No longer used
+CompBuf             &STRING     ! Buffer for file data, allocated for the first file
+CompCap             ULONG       ! Capacity of CompBuf
+ErrorFile           CSTRING(FILE:MaxFilePath+1)  ! The file the error code is about
 StartIdx            LONG        ! Start index for this thread's file slice
 EndIdx              LONG        ! End index for this thread's file slice
 SourceQueue         &ZipQueueType       ! Reference to the source file queue

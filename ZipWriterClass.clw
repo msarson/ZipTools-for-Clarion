@@ -20,10 +20,9 @@
 !--------------------------------------------------------------------
 ZipWriterClass.Construct PROCEDURE()
   CODE
-  ! Initialize buffers with default capacity
-  SELF.ZipCompBuf &= NEW STRING(4194304) ! 4MB initial capacity for better compression
-  SELF.ZipCompCap = 4194304
-  
+  ! ZipCompBuf is only used by CompressFileToBuffer, which allocates it
+  SELF.CompressionLevel = CZ_Z_DEFAULT_LEVEL
+
   Self.ZipApi &= NEW ZipApiWrapper
   Self.Errors &= NEW ZipErrorClass
   Self.StringUtils &= NEW ZipStringUtilsClass
@@ -34,6 +33,119 @@ ZipWriterClass.Destruct  PROCEDURE()
   Dispose(Self.ZipApi)
   Dispose(Self.Errors)
   Dispose(Self.StringUtils)
+
+!--------------------------------------------------------------------
+! AddFileToZip - Adds one open file, of any size, or a folder to the ZIP
+!
+! Reads the file one buffer at a time. What fits in the buffer is read before
+! the ZIP is locked, so that only larger files are read while other threads wait.
+!
+! Parameters:
+!   ZipHandle      - Handle to the ZIP file
+!   ZipEntryName   - Name of the entry; ends in a backslash for a folder
+!   zipfi          - Date and attributes
+!   hFile          - The file, opened for reading and closed to writers, at its
+!                    start. Not used when FileSize is 0
+!   FileSize       - Exact size of the file
+!   ReadBuf        - Work space; its size is the size of one piece
+!   ZipMutex       - Locks the ZIP; may be NULL
+!   UseStoreMethod - TRUE to store without compression
+!
+! Returns:
+!   0 on success. After CZ_ZIP_ERR_INCOMPLETE the ZIP has an entry with only part
+!   of the file: minizip cannot remove it. After any other error it has no data
+!--------------------------------------------------------------------
+ZipWriterClass.AddFileToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
+BufAddress    LONG,AUTO
+Password     CSTRING(256)
+Crc           ULONG
+BytesRead     ULONG
+Done          REAL
+Zip64         BYTE
+Result        LONG,AUTO
+  CODE
+  BufAddress = ADDRESS(ReadBuf)
+  SELF.StringUtils.Start()
+  SELF.StringUtils.SetValue(ZipEntryName)
+  SELF.StringUtils.ReplaceAll('\', '/')
+  ZipEntryName = SELF.StringUtils.GetValue()
+
+  Zip64 = CHOOSE(FileSize >= CZ_ZIP64_FROM, 1, 0)
+  ! A folder entry has no data to encrypt
+  IF SUB(ZipEntryName, LEN(ZipEntryName), 1) <> '/' THEN Password = SELF.Options.Password.
+
+  Result = SELF.ReadPiece(hFile, ReadBuf, FileSize, BytesRead)
+  IF Result <> 0 THEN RETURN Result.
+
+  IF Password <> '' AND FileSize > 0
+    ! The CRC is needed before the entry is opened, so a larger file is read twice
+    Crc = SELF.ZipApi.crc32(0, ReadBuf, BytesRead)
+    IF BytesRead < FileSize
+      Done = BytesRead
+      LOOP WHILE Done < FileSize
+        Result = SELF.ReadPiece(hFile, ReadBuf, FileSize - Done, BytesRead)
+        IF Result <> 0 THEN RETURN Result.
+        Crc = SELF.ZipApi.crc32(Crc, ReadBuf, BytesRead)
+        Done += BytesRead
+      END
+      IF NOT SELF.ZipApi.RewindFile(hFile) THEN RETURN CZ_ZIP_ERR_FILE_READ.
+      Result = SELF.ReadPiece(hFile, ReadBuf, FileSize, BytesRead)
+      IF Result <> 0 THEN RETURN Result.
+    END
+  END
+
+  IF NOT ZipMutex &= NULL THEN ZipMutex.Wait().
+  Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, |
+    CHOOSE(UseStoreMethod = TRUE, CZ_Z_STORE, CZ_Z_DEFLATED), SELF.CompressionLevel, Password, Crc, Zip64)
+  IF Result <> CZ_ZIP_OK
+    SELF.Trace('AddFileToZip: open failed, Result=' & Result & ' Entry=' & ZipEntryName)
+    IF Result = CZ_ZIP_ERR_DLL AND Zip64
+      Result = CZ_ZIP_ERR_FILE_TOO_LARGE
+    ELSIF Result <> CZ_ZIP_ERR_NAME
+      Result = CZ_ZIP_ERR_ADD_FILE
+    END
+  ELSE
+    Done = 0
+    LOOP WHILE Done < FileSize
+      Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, BufAddress, BytesRead)
+      IF Result <> CZ_ZIP_OK THEN BREAK.
+      Done += BytesRead
+      IF Done >= FileSize THEN BREAK.
+      Result = SELF.ReadPiece(hFile, ReadBuf, FileSize - Done, BytesRead)
+      IF Result <> 0 THEN BREAK.
+    END
+    IF Result <> 0
+      SELF.Trace('AddFileToZip: failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+      Result = CZ_ZIP_ERR_INCOMPLETE
+    END
+    IF SELF.ZipApi.zipCloseFileInZip(ZipHandle) <> CZ_ZIP_OK AND Result = 0
+      Result = CZ_ZIP_ERR_INCOMPLETE
+    END
+  END
+  IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
+  RETURN Result
+
+!--------------------------------------------------------------------
+! ReadPiece - Fills the buffer from a file, or reads all that is wanted
+!
+! Returns:
+!   0 if everything was read, otherwise CZ_ZIP_ERR_FILE_READ: also when the
+!   file ends too early
+!--------------------------------------------------------------------
+ZipWriterClass.ReadPiece PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULONG BytesRead)
+Size          ULONG,AUTO
+Got           ULONG,AUTO
+  CODE
+  BytesRead = 0
+  Size = CHOOSE(Wanted > SIZE(ReadBuf), SIZE(ReadBuf), Wanted)
+  LOOP WHILE BytesRead < Size
+    Got = 0
+    IF SELF.ZipApi.ReadFile(hFile, ReadBuf[BytesRead + 1], Size - BytesRead, Got, CZ_NULL) = 0 OR Got = 0
+      RETURN CZ_ZIP_ERR_FILE_READ
+    END
+    BytesRead += Got
+  END
+  RETURN 0
 
 !--------------------------------------------------------------------
 ! WritePrecompressedToZip - Writes precompressed data to a ZIP file
@@ -65,9 +177,6 @@ ReadBuf       STRING(1048576),AUTO   ! 1MB read buffer
 BytesRead     ULONG,AUTO
 PasswordPtr   LONG
 TotalWritten  ULONG
-WindowBits    LONG                   ! Added for compression parameters
-MemLevel      LONG                   ! Added for compression parameters
-Strategy      LONG                   ! Added for compression parameters
   CODE
   ! Normalize entry name (forward slashes only) using StringUtils
   ! First normalize to backslashes
@@ -91,18 +200,13 @@ Strategy      LONG                   ! Added for compression parameters
   ! ambiguous; 'Password <> ''' yields a clean logical result. No CLIP needed -
   ! comparing a string to '' already ignores trailing blanks.
   HasPassword = CHOOSE(Self.Options.Password <> '', TRUE, FALSE)
+  ! A folder entry has no data to encrypt
+  IF SUB(ZipEntryName, LEN(ZipEntryName), 1) = '/' THEN HasPassword = FALSE.
 
   !===============================================================
   ! Original file path is no longer required since we're using the buffer directly
   !===============================================================
 
-  !===============================================================
-  ! Set compression parameters
-  !===============================================================
-  WindowBits = 15  ! Standard value for zlib compression
-  MemLevel = 8     ! Standard memory level
-  Strategy = 0     ! Default strategy
-  
   !===============================================================
   ! Open file in ZIP - with or without password
   !===============================================================
@@ -111,12 +215,11 @@ Strategy      LONG                   ! Added for compression parameters
     ZipMutex.Wait()
   END
   
-  ! Use the adaptive compression level determined in ProcessFilesThread
-  ! Default to balanced compression (level 6)
+  ! CompressionLevel is set by ProcessFilesThread for each file
   IF HasPassword
-    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, CZ_Z_DEFAULT_LEVEL, Self.Options.Password, CRC, 0)
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, Self.Options.Password, CRC, 0)
   ELSE
-    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, CZ_Z_DEFAULT_LEVEL, CNull, 0, 0)    ! No password
+    Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, SELF.CompressionLevel, CNull, 0, 0)    ! No password
   END
 
   IF Result <> CZ_ZIP_OK

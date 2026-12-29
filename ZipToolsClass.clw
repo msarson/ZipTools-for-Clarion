@@ -256,6 +256,13 @@ td                          &ZipWorkerClass
 Workers                     QUEUE                    ! this call's workers; never shared with another call
 Ref                           &ZipWorkerClass
                             END
+WorkQueue                   QUEUE(ZipQueueType)      ! the records to store
+                            END
+Names                       QUEUE                    ! entry names already used in this call
+EntryName                     CSTRING(FILE:MaxFilePath + 2)
+                            END
+DuplicateCount              LONG                     ! files left out because their name was already used
+DuplicateFile               CSTRING(FILE:MaxFilePath + 1) ! the first of them
 ZipMutex                    &IMutex
 AllFinished                BYTE
 FilesDone                   LONG
@@ -271,7 +278,8 @@ FileUtility                 ZipFileUtilitiesClass
 Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                             END
-TotalFileSize               ULONG 
+TotalFileSize               ULONG
+ZipComment                  CSTRING(1001)            ! blank keeps the comment of a zip that is appended to
   CODE
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
@@ -281,6 +289,8 @@ TotalFileSize               ULONG
     RETURN 1
   END
   Self.Options = Options
+  Self.ErrorFile = ''
+  ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
   IF Self.Options.Threads < 1
     ThreadCount = 1
   ELSIF Self.Options.Threads > MAX_THREADS
@@ -356,28 +366,46 @@ TotalFileSize               ULONG
   ! Setup Mutex
   ZipMutex &= NewMutex()
   IF ZipMutex &= NULL
-    SELF.ZipApi.zipClose(zipFH, Self.Comment)
+    SELF.ZipApi.zipClose(zipFH, ZipComment)
     Self.Errors.SetError('CreateZipFile: NewMutex failed', CZ_ZIP_INTERNALERROR)
     MESSAGE('Failed to create mutex', 'Error')
     RETURN 1
   END
 
-  ! Calculate total file size and count
+  ! Copy the queue, leaving out records whose name in the zip is already taken,
+  ! and calculate total file size and count. The caller's queue keeps its order.
   FileCount = 0
-  
+
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
+    CLEAR(Names)
+    ! Compared without case, because Windows cannot extract both a.txt and A.TXT
+    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(FileQueue.ZipFileName, |
+      CHOOSE(FileQueue.BaseFolder = '', Self.BaseFolder, FileQueue.BaseFolder), FileQueue.IsFolder))
+    GET(Names, Names.EntryName)
+    IF NOT ERRORCODE()
+      IF FileQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
+        Self.Trace('CreateZipFile: name already used in this zip, not added: ' & FileQueue.ZipFileName)
+        DuplicateCount += 1
+        IF DuplicateCount = 1 THEN DuplicateFile = FileQueue.ZipFileName.
+      END
+      CYCLE
+    END
+    ADD(Names, Names.EntryName)
+    WorkQueue = FileQueue
+    ADD(WorkQueue)
     IF FileQueue.IsFolder = 0
       FileCount += 1
       TotalFileSize += FileQueue.uncompressed_size
     END
   END
-  
+  FREE(Names)
+
   ! Sort the queue by file size (descending) to better distribute workload
-  SORT(FileQueue, -FileQueue.uncompressed_size)
-  
+  SORT(WorkQueue, -WorkQueue.uncompressed_size)
+
   ! Files per thread - we'll still calculate this for backward compatibility
-  FilesPerThread = RECORDS(FileQueue) / ThreadCount
+  FilesPerThread = RECORDS(WorkQueue) / ThreadCount
   IF FilesPerThread < 1
     FilesPerThread = 1
   END
@@ -408,7 +436,7 @@ TotalFileSize               ULONG
         END
 
         ! Pass total file size to InitThreadData for better workload distribution
-        td.InitThreadData(zipFH, ZipMutex, FileQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
+        td.InitThreadData(zipFH, ZipMutex, WorkQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
         CLEAR(Workers)
         Workers.Ref &= td
         ADD(Workers)
@@ -465,11 +493,21 @@ TotalFileSize               ULONG
       td &= Workers.Ref
       IF NOT td.Errors &= NULL
         IF td.Errors.GetErrorCode() <> CZ_Z_OK
-          Self.Errors.SetError('CreateZipFile: Worker thread ' & i, td.Errors.GetErrorCode())
-          BREAK
+          ! The first error counts, but an incomplete entry in the zip matters more
+          IF Self.Errors.GetErrorCode() = CZ_Z_OK OR td.Errors.GetErrorCode() = CZ_ZIP_ERR_INCOMPLETE
+            Self.Errors.SetError('CreateZipFile: Worker thread ' & i, td.Errors.GetErrorCode())
+            Self.ErrorFile = td.ErrorFile
+          END
+          IF Self.Errors.GetErrorCode() = CZ_ZIP_ERR_INCOMPLETE THEN BREAK.
         END
       END
     END
+  END
+
+  ErrorCount += DuplicateCount
+  IF DuplicateCount > 0 AND Self.Errors.GetErrorCode() = CZ_Z_OK
+    Self.Errors.SetError('CreateZipFile: ' & DuplicateCount & ' file(s) with a name that is already used', CZ_ZIP_ERR_DUPLICATE)
+    Self.ErrorFile = DuplicateFile
   END
 
   ! Dispose this call's workers
@@ -487,7 +525,7 @@ TotalFileSize               ULONG
   END
 
   ! zipClose writes the central directory: if it fails the archive is unreadable
-  IF SELF.ZipApi.zipClose(zipFH, Self.Comment) <> CZ_ZIP_OK
+  IF SELF.ZipApi.zipClose(zipFH, ZipComment) <> CZ_ZIP_OK
     ErrorCount += 1
     IF Self.Errors.GetErrorCode() = CZ_Z_OK          ! keep an earlier write error: it is the cause
       Self.Errors.SetError('CreateZipFile: zipClose failed', CZ_ZIP_ERR_FILE_CLOSE)
@@ -565,6 +603,7 @@ FilesAdded                          LONG
     ThreadData.FileQueue.ZipFileDate = FileQueue.ZipFileDate
     ThreadData.FileQueue.ZipFileTime = FileQueue.ZipFileTime
     ThreadData.FileQueue.IsFolder = FileQueue.IsFolder
+    ThreadData.FileQueue.BaseFolder = FileQueue.BaseFolder
     ADD(ThreadData.FileQueue)
     FilesAdded += 1
   END
@@ -621,10 +660,10 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
   ! Always assign to the thread with the smallest current size
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
-    IF ERRORCODE() OR FileQueue.IsFolder = 1
+    IF ERRORCODE()
       CYCLE
     END
-    
+
     ! Find thread with smallest current size
     SmallestSize = 4294967295  ! ULONG max value
     BestThreadIdx = 1
@@ -648,10 +687,10 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
     END
     
     GET(FileQueue, i)
-    IF ERRORCODE() OR FileQueue.IsFolder = 1
+    IF ERRORCODE()
       CYCLE
     END
-    
+
     ! Add to thread's queue
     CLEAR(ThreadData.FileQueue)
     ThreadData.FileQueue.ZipFileName = FileQueue.ZipFileName
@@ -665,6 +704,7 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
     ThreadData.FileQueue.ZipFileDate = FileQueue.ZipFileDate
     ThreadData.FileQueue.ZipFileTime = FileQueue.ZipFileTime
     ThreadData.FileQueue.IsFolder = FileQueue.IsFolder
+    ThreadData.FileQueue.BaseFolder = FileQueue.BaseFolder
     ADD(ThreadData.FileQueue)
     FilesAdded += 1
   END
@@ -698,25 +738,18 @@ CMsg                    CSTRING(256)
 ThreadNum               LONG
 ProcessedFiles          LONG
 RecordQueueCount        LONG
-UncSize                 ULONG
-CompSize                ULONG
-Crc                     ULONG
 zip_fileinfo            LIKE(zip_fileinfo_s)
 STime                   STRING(8),AUTO
-RelativePath            CSTRING(FILE:MaxFilePath+1)
-FullName                CSTRING(FILE:MaxFilePath+1)  ! File name with single backslashes only
-BasePrefix              CSTRING(FILE:MaxFilePath+2)  ! BaseFolder, always ending in a backslash
-MutexAcquired           BYTE
+RelativePath            CSTRING(FILE:MaxFilePath+2)
 UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
 FileHandle              LONG
-FileSize                ULONG
-FileSizeHigh            ULONG
+FileSize                REAL                         ! can be over 4 GB
+DosTime                 ULONG                        ! modified time of the file, in ZIP format
+NoData                  STRING(1)                    ! for folders
 czFileName              CSTRING(FILE:MaxFilePath+1)
-Err                     LONG
-FileUtility             ZipFileUtilitiesClass
-HasPassword             BYTE
-FileExt                 CSTRING(10)  ! For storing file extension
+FileUtility            ZipFileUtilitiesClass
+FileExt                CSTRING(10)  ! For storing file extension
 
   CODE
   ThreadNum = ThreadNo + 0
@@ -728,7 +761,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
   
   ! A failed NEW leaves one of these NULL
   IF ThreadContext.FileQueue &= NULL OR ThreadContext.ZipApi &= NULL OR ThreadContext.Writer &= NULL OR |
-     ThreadContext.Errors &= NULL OR ThreadContext.StringUtils &= NULL
+     ThreadContext.Errors &= NULL OR ThreadContext.StringUtils &= NULL OR |
+     ThreadContext.Writer.ZipApi &= NULL OR ThreadContext.Writer.StringUtils &= NULL
     ThreadContext.ErrorCount += 1
     ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
     RETURN
@@ -750,128 +784,60 @@ FileExt                 CSTRING(10)  ! For storing file extension
     RETURN
   END
   
-  ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
-  BasePrefix = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.BaseFolder)
-
+  ThreadContext.Writer.Options = ThreadContext.Options
   LOOP i = 1 TO RecordQueueCount
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
       CYCLE
     END
     
-    IF ThreadContext.FileQueue.IsFolder = 1
-      CYCLE
-    END
-    
-    UncSize = 0
-    CompSize = 0
-    Crc = 0
-    
-    !---------------------------------------------------------------------------
-    ! Adaptive Compression Strategy
-    !
-    ! Rules:
-    ! 1. If file extension is one of the already-compressed formats ? use STORE method (no compression)
-    ! 2. If file is <1 KB ? use STORE method
-    ! 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG ? use level 9 (maximum compression)
-    ! 4. If file size is >50 MB and extension is EXE, DLL, BIN ? use level 1 (fastest)
-    ! 5. Otherwise ? use level 6 (balanced default)
-    !---------------------------------------------------------------------------
-    
-    ! Get file extension using StringUtils
-    FileExt = ThreadContext.StringUtils.GetFileExtension(ThreadContext.FileQueue.ZipFileName)
-    
-    ! Default compression level (balanced)
-    CompressionLevel = CZ_Z_DEFAULT_LEVEL  ! Level 6
-    
-    ! Rule 1: Check if file is already compressed based on extension
-    UseStoreMethod = FALSE
-    CASE FileExt
-         OF   'PNG'  OROF 'JPG' OROF 'JPEG' OROF 'GIF' 
-         OROF 'ZIP'  OROF 'RAR' OROF 'MP3'  OROF 'MP4' 
-         OROF 'PACK' OROF 'JAR' OROF 'APK'  OROF 'AAC' 
-         OROF 'WEBP' OROF 'PDF' OROF 'DOCX' OROF 'XLSX' 
-         OROF 'PPTX' OROF 'OGG' OROF '7Z'   OROF 'BZ2' 
-         OROF 'GZ'   OROF 'TGZ' OROF 'EPUB' OROF 'MOBI'
-      UseStoreMethod = TRUE  ! Use STORE method (no compression) for already compressed files
-      ThreadContext.Trace('CreateZipFile: Using STORE method for already compressed file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 2: Check file size - if very small (under 1KB), use STORE method
-    IF NOT UseStoreMethod AND ThreadContext.FileQueue.uncompressed_size < 1024
-      UseStoreMethod = TRUE  ! Use STORE method for very small files
-      ThreadContext.Trace('CreateZipFile: Using STORE method for small file (<<1KB): ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 3: Highly compressible text formats - use maximum compression
-    IF NOT UseStoreMethod AND (FileExt = 'TXT' OR FileExt = 'XML' OR FileExt = 'HTML' OR |
-                              FileExt = 'CSS' OR FileExt = 'JS' OR FileExt = 'CSV' OR |
-                              FileExt = 'LOG')
-      CompressionLevel = CZ_Z_BEST_COMPRESSION  ! Level 9
-      ThreadContext.Trace('CreateZipFile: Using maximum compression (level 9) for text file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 4: Large binary files - use fastest compression
-    IF NOT UseStoreMethod AND ThreadContext.FileQueue.uncompressed_size > 52428800 AND |
-       (FileExt = 'EXE' OR FileExt = 'DLL' OR FileExt = 'BIN')
-      CompressionLevel = CZ_Z_BEST_SPEED  ! Level 1
-      ThreadContext.Trace('CreateZipFile: Using fastest compression (level 1) for large binary file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
+    DosTime = 0
+
     ThreadContext.Trace('CreateZipFile: Processing file ' & ThreadContext.FileQueue.ZipFileName)
-    
-    ! Calculate CRC and size for the file (same approach for both password and non-password)
-    HasPassword = CHOOSE(ThreadContext.Options.Password <> '',1,0)
-    
-    IF HasPassword
-      ThreadContext.Trace('CreateZipFile: Password mode - calculating CRC and size for ' & ThreadContext.FileQueue.ZipFileName)
-    ELSE
-      ThreadContext.Trace('CreateZipFile: Non-password mode - calculating CRC and size for ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
+
     czFileName = ThreadContext.FileQueue.ZipFileName
-    
-    ! Open the file just to get size
-    FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
-    IF FileHandle = CZ_INVALID_HANDLE_VALUE
-      Result = CZ_ZIP_ERR_FILE_OPEN
+
+    IF ThreadContext.FileQueue.IsFolder = 1
+      Result = 0                                   ! nothing to read: only a name ending in "/" is written
+      UseStoreMethod = TRUE
+      FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_FILE_READ_ATTRIBUTES, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, CZ_FILE_FLAG_BACKUP_SEMANTICS, 0)
+      IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+        DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
+        ThreadContext.ZipApi.CloseFile(FileHandle)
+        FileHandle = CZ_INVALID_HANDLE_VALUE
+      END
     ELSE
-      FileSize = ThreadContext.ZipApi.GetFileSize(FileHandle)
-      IF FileSize = 4294967295
-        Err = ThreadContext.ZipApi.GetLastError()      ! before CloseFile can change it
-        ThreadContext.ZipApi.CloseFile(FileHandle)
-        ThreadContext.Trace('GetFileSize failed, Err=' & Err & ' File=' & czFileName)
-        Result = CZ_ZIP_ERR_FILE_READ
+      ! The file stays open, and closed to writers, until it is in the zip
+      FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
+      IF FileHandle = CZ_INVALID_HANDLE_VALUE
+        Result = CZ_ZIP_ERR_FILE_OPEN
       ELSE
-        ThreadContext.ZipApi.CloseFile(FileHandle)
-        
-        ! Ensure CompBuf is allocated large enough for CRC calculation
-        IF ThreadContext.CompBuf &= NULL OR FileSize > ThreadContext.CompCap
-          IF NOT ThreadContext.CompBuf &= NULL
-            DISPOSE(ThreadContext.CompBuf)
+        Result = 0
+        DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
+        FileSize = ThreadContext.ZipApi.GetFileSize64(FileHandle)
+        IF FileSize < 0
+          ThreadContext.Trace('GetFileSize64 failed, File=' & czFileName)
+          Result = CZ_ZIP_ERR_FILE_READ
+        ELSE
+          DO ChooseCompression
+          IF ThreadContext.CompBuf &= NULL           ! one buffer, used for every file of this worker
+            ThreadContext.CompBuf &= NEW STRING(4194304)
+            IF ThreadContext.CompBuf &= NULL
+              Result = CZ_ZIP_ERR_ALLOC
+            ELSE
+              ThreadContext.CompCap = SIZE(ThreadContext.CompBuf)
+            END
           END
-          ThreadContext.CompBuf &= NEW STRING(FileSize)
-          ThreadContext.CompCap = FileSize
         END
-        
-        ! Read file to get CRC and size
-        Result = ThreadContext.ReadFileToBuffer( |
-          ThreadContext.FileQueue.ZipFileName, |
-          ThreadContext.CompBuf, |
-          ThreadContext.CompCap, |
-          UncSize, Crc)
-          
-        CompSize = UncSize  ! Set compressed size equal to uncompressed size
-        UseStoreMethod = FALSE  ! Don't use store method
       END
     END
-    
+
 
 
     
    IF Result <> 0
-     ThreadContext.Errors.SetError('CreateZipFile: Thread encountered an error while compressing file ', Result)
-     ThreadContext.ErrorCount += 1
+     DO CloseSource
+     DO NoteError
      ThreadContext.FilesDone += 1
      CYCLE
    END
@@ -884,51 +850,32 @@ FileExt                 CSTRING(10)  ! For storing file extension
    zip_fileinfo.tmz_date.tm_mday = DAY(ThreadContext.FileQueue.ZipFileDate)
    zip_fileinfo.tmz_date.tm_mon  = MONTH(ThreadContext.FileQueue.ZipFileDate) - 1
    zip_fileinfo.tmz_date.tm_year = YEAR(ThreadContext.FileQueue.ZipFileDate) 
-   zip_fileinfo.dosDate          = 0
+   ! The file's own time wins. The queue's time comes from DIRECTORY(), which uses
+   ! today's clock offset; it only counts when dosDate is 0
+   zip_fileinfo.dosDate          = DosTime
    ! zip_fileinfo.flag is not used in this implementation
    zip_fileinfo.internal_fa      = 0
-   zip_fileinfo.external_fa      = 0
-   
-   ! Relative path
-   FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
-   ! Windows paths ignore case; the entry keeps the case of the file name
-   IF BasePrefix <> '' AND UPPER(SUB(FullName, 1, LEN(BasePrefix))) = UPPER(BasePrefix)
-     RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
-   ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
-     RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
-   ELSE
-     RelativePath = FullName
-   END
-   ! An entry name must never start with a separator
-   LOOP WHILE SUB(RelativePath, 1, 1) = '\'
-     RelativePath = SUB(RelativePath, 2, LEN(RelativePath) - 1)
-   END
+   zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)
 
-   ! Validate buffer before writing
-   IF ThreadContext.CompBuf &= NULL OR LEN(ThreadContext.CompBuf) = 0
-     ThreadContext.Trace('CreateZipFile: ERROR - Cannot write empty or NULL buffer for ' & ThreadContext.FileQueue.ZipFileName)
-     Result = CZ_ZIP_ERR_FILE_READ
+   ! Relative path
+   RelativePath = ThreadContext.StringUtils.GetEntryName(ThreadContext.FileQueue.ZipFileName, |
+     CHOOSE(ThreadContext.FileQueue.BaseFolder = '', ThreadContext.BaseFolder, ThreadContext.FileQueue.BaseFolder), |
+     ThreadContext.FileQueue.IsFolder)
+   IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
+
+   ! The zip is locked inside AddFileToZip
+   IF ThreadContext.FileQueue.IsFolder = 1
+     Result = ThreadContext.Writer.AddFileToZip(ThreadContext.ZipHandle, RelativePath, zip_fileinfo, |
+       CZ_INVALID_HANDLE_VALUE, 0, NoData, ThreadContext.ZipMutex, UseStoreMethod)
    ELSE
-     ! Write precompressed or stored file - mutex is handled inside WritePrecompressedToZip
-     ! Adaptive compression level is determined by the logic above
-     
-     Result = ThreadContext.WritePrecompressedToZip( |
-       ThreadContext.ZipHandle,                |
-       RelativePath,                           |
-       zip_fileinfo,                           |
-       ADDRESS(ThreadContext.CompBuf),                  |
-       CompSize, UncSize, Crc,                 |
-       ThreadContext.ZipMutex, UseStoreMethod, |
-       ThreadContext.FileQueue.ZipFileName)    ! NEW param
+     Result = ThreadContext.Writer.AddFileToZip(ThreadContext.ZipHandle, RelativePath, zip_fileinfo, |
+       FileHandle, FileSize, ThreadContext.CompBuf, ThreadContext.ZipMutex, UseStoreMethod)
    END
-   
-   IF Result <> 0
-     ThreadContext.Errors.SetError('CreateZipFile: Thread failed to write ' & ThreadContext.FileQueue.ZipFileName, Result)
-     ThreadContext.ErrorCount += 1
-   END
-   
+   DO CloseSource
+   IF Result <> 0 THEN DO NoteError.
+
    ProcessedFiles += 1
-   ThreadContext.FilesDone += 1          ! shown by the caller's timer
+   IF ThreadContext.FileQueue.IsFolder = 0 THEN ThreadContext.FilesDone += 1.   ! shown by the caller's timer
  END  ! End of LOOP i = 1 TO RecordQueueCount
  
  ! Record thread end time and calculate elapsed time
@@ -941,3 +888,53 @@ FileExt                 CSTRING(10)  ! For storing file extension
  
  ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
  RETURN
+
+CloseSource ROUTINE
+  IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+    ThreadContext.ZipApi.CloseFile(FileHandle)
+    FileHandle = CZ_INVALID_HANDLE_VALUE
+  END
+
+! Counts a failed file. The first error is kept, unless a later one left an
+! incomplete entry in the zip: that is the one the caller must know about.
+NoteError ROUTINE
+  ThreadContext.Trace('CreateZipFile: error ' & Result & ' for ' & ThreadContext.FileQueue.ZipFileName)
+  IF ThreadContext.ErrorCount = 0 OR Result = CZ_ZIP_ERR_INCOMPLETE
+    ThreadContext.Errors.SetError('CreateZipFile: ' & ThreadContext.FileQueue.ZipFileName, Result)
+    ThreadContext.ErrorFile = ThreadContext.FileQueue.ZipFileName
+  END
+  ThreadContext.ErrorCount += 1
+
+!---------------------------------------------------------------------------
+! Adaptive Compression Strategy. Uses the size of the opened file, because
+! the size in the queue is set by the caller and can be missing.
+!
+! Rules:
+! 1. If file extension is one of the already-compressed formats: use STORE method (no compression)
+! 2. If file is <1 KB: use STORE method
+! 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG: use level 9 (maximum compression)
+! 4. If file size is >50 MB and extension is EXE, DLL, BIN: use level 1 (fastest)
+! 5. Otherwise: use level 6 (balanced default)
+!---------------------------------------------------------------------------
+ChooseCompression ROUTINE
+  FileExt = ThreadContext.StringUtils.GetFileExtension(ThreadContext.FileQueue.ZipFileName)
+  UseStoreMethod = FALSE
+  CompressionLevel = CZ_Z_DEFAULT_LEVEL
+  CASE FileExt
+  OF   'PNG'  OROF 'JPG' OROF 'JPEG' OROF 'GIF'
+  OROF 'ZIP'  OROF 'RAR' OROF 'MP3'  OROF 'MP4'
+  OROF 'PACK' OROF 'JAR' OROF 'APK'  OROF 'AAC'
+  OROF 'WEBP' OROF 'PDF' OROF 'DOCX' OROF 'XLSX'
+  OROF 'PPTX' OROF 'OGG' OROF '7Z'   OROF 'BZ2'
+  OROF 'GZ'   OROF 'TGZ' OROF 'EPUB' OROF 'MOBI'
+    UseStoreMethod = TRUE
+  OF   'TXT'  OROF 'XML' OROF 'HTML' OROF 'CSS'
+  OROF 'JS'   OROF 'CSV' OROF 'LOG'
+    CompressionLevel = CZ_Z_BEST_COMPRESSION
+  OF   'EXE'  OROF 'DLL' OROF 'BIN'
+    IF FileSize > 52428800 THEN CompressionLevel = CZ_Z_BEST_SPEED.
+  END
+  IF FileSize < 1024 THEN UseStoreMethod = TRUE.
+  IF UseStoreMethod THEN CompressionLevel = CZ_Z_DEFAULT_LEVEL.    ! else the header flags would claim level 9
+  ThreadContext.Writer.CompressionLevel = CompressionLevel
+  ThreadContext.Trace('CreateZipFile: Store=' & UseStoreMethod & ' Level=' & CompressionLevel & ' for ' & ThreadContext.FileQueue.ZipFileName)

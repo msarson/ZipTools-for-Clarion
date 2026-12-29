@@ -14,6 +14,7 @@
 ! ZIP API (minizip-style functions from zlib)
 !================================================================
               cz_zipOpen(CONST *CSTRING ZipFileName, LONG appendmode),LONG,PASCAL,RAW,DLL(_fp_)
+              cz_zipOpen64(CONST *CSTRING ZipFileName, LONG appendmode),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipWriteInFileInZip(LONG zipHandle, LONG pBuf, ULONG len),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipCloseFileInZipRaw(LONG zipFile, LONG uncompressed_size, ULONG crc32),LONG,PASCAL,RAW,DLL(_fp_)
               cz_zipCloseFileInZip(LONG zipFile),LONG,PROC,PASCAL,RAW,DLL(_fp_)
@@ -67,6 +68,10 @@
               cz_TzSpecificLocalTimeToSystemTime(LONG lpTimeZone, LONG lpLocalTime, LONG lpUniversalTime),BOOL,PASCAL,RAW,NAME('TzSpecificLocalTimeToSystemTime')
               cz_SystemTimeToFileTime(LONG lpSystemTime, LONG lpFileTime),BOOL,PASCAL,RAW,NAME('SystemTimeToFileTime')
               cz_SetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('SetFileTime')
+              cz_GetFileSizeEx(LONG hFile, LONG lpFileSize),BOOL,PASCAL,RAW,NAME('GetFileSizeEx')
+              cz_SetFilePointer(LONG hFile, LONG lDistance, LONG lpDistanceHigh, ULONG dwMoveMethod),LONG,PASCAL,RAW,NAME('SetFilePointer')
+              cz_GetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
+              cz_SystemTimeToTzSpecificLocalTime(LONG lpTimeZone, LONG lpUniversalTime, LONG lpLocalTime),BOOL,PASCAL,RAW,NAME('SystemTimeToTzSpecificLocalTime')
               cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
@@ -98,6 +103,7 @@
 hZlibWapi     unsigned
 hZlib1    unsigned
 fp_zipOpen    UNSIGNED,NAME('cz_zipOpen')
+fp_zipOpen64  UNSIGNED,NAME('cz_zipOpen64')
 fp_zipWriteInFileInZip    UNSIGNED,NAME('cz_zipWriteInFileInZip')
 fp_zipCloseFileInZipRaw   UNSIGNED,NAME('cz_zipCloseFileInZipRaw')
 fp_zipCloseFileInZip  UNSIGNED,NAME('cz_zipCloseFileInZip')
@@ -224,6 +230,8 @@ BindAll ROUTINE
   Result = Self.BindFunc(fp_zipOpenNewFileInZip,      hZlibWapi, 'zipOpenNewFileInZip', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip2,     hZlibWapi, 'zipOpenNewFileInZip2', Result)
   Result = Self.BindFunc(fp_zipOpenNewFileInZip3,     hZlibWapi, 'zipOpenNewFileInZip3', Result)
+  fp_zipOpen64 = 0                       ! optional; may be left from an earlier attempt
+  Self.BindFunc(fp_zipOpen64,                         hZlibWapi, 'zipOpen64', Result)
   fp_zipOpenNewFileInZip4 = 0            ! optional; may be left from an earlier attempt
   Self.BindFunc(fp_zipOpenNewFileInZip4,              hZlibWapi, 'zipOpenNewFileInZip4', Result)
   fp_zipOpenNewFileInZip4_64 = 0         ! optional, as above
@@ -346,6 +354,7 @@ ProcAddr LONG
 ZipApiWrapper.zipOpen PROCEDURE(*CSTRING ZipFileName, LONG appendmode)
   CODE
   IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN 0.
+  IF fp_zipOpen64 <> 0 THEN RETURN cz_zipOpen64(ZipFileName, appendmode).    ! for archives over 4 GB
   RETURN cz_zipOpen(ZipFileName, appendmode)
 
 ZipApiWrapper.zipWriteInFileInZip PROCEDURE(LONG zipHandle, LONG pBuf, ULONG len)
@@ -865,6 +874,31 @@ UtcTime                         STRING(16)      ! SYSTEMTIME
   IF cz_SystemTimeToFileTime(ADDRESS(UtcTime), ADDRESS(FileTime)) = 0 THEN RETURN FALSE.
   RETURN cz_SetFileTime(hFile, CZ_NULL, CZ_NULL, ADDRESS(FileTime))
 
+! Returns the modified date and time of an open file or folder as ZIP (DOS) local
+! time. The summer time rule of that date is used, not today's. ZIP dates run from
+! 1980 to 2107: an earlier or later date gives the nearest one. Returns 0 on failure.
+ZipApiWrapper.GetFileDosTime  PROCEDURE(LONG hFile)
+FileTime                        STRING(8)       ! FILETIME
+UtcTime                         STRING(16)      ! SYSTEMTIME
+LocalTime                       GROUP           ! SYSTEMTIME
+wYear                             USHORT
+wMonth                            USHORT
+wDayOfWeek                        USHORT
+wDay                              USHORT
+wHour                             USHORT
+wMinute                           USHORT
+wSecond                           USHORT
+wMilliseconds                     USHORT
+                                END
+  CODE
+  IF cz_GetFileTime(hFile, CZ_NULL, CZ_NULL, ADDRESS(FileTime)) = 0 THEN RETURN 0.
+  IF cz_FileTimeToSystemTime(ADDRESS(FileTime), ADDRESS(UtcTime)) = 0 THEN RETURN 0.
+  IF cz_SystemTimeToTzSpecificLocalTime(CZ_NULL, ADDRESS(UtcTime), ADDRESS(LocalTime)) = 0 THEN RETURN 0.
+  IF LocalTime.wYear < 1980 THEN RETURN 00210000h.        ! 1 January 1980, 00:00:00
+  IF LocalTime.wYear > 2107 THEN RETURN 0FF9FBF7Dh.       ! 31 December 2107, 23:59:58
+  RETURN BSHIFT(LocalTime.wYear - 1980, 25) + BSHIFT(LocalTime.wMonth, 21) + BSHIFT(LocalTime.wDay, 16) + |
+         BSHIFT(LocalTime.wHour, 11) + BSHIFT(LocalTime.wMinute, 5) + BSHIFT(LocalTime.wSecond, -1)
+
 ! Returns the file attributes, or -1 if the file does not exist
 ZipApiWrapper.GetFileAttributes   PROCEDURE(*CSTRING lpFileName)
   CODE
@@ -911,6 +945,21 @@ ZipApiWrapper.GetFileSize PROCEDURE(*LONG hFile)
 lpFileSizeHigh              LONG
   CODE
   RETURN cz_GetFileSize(hFile, lpFileSizeHigh)
+
+! Returns the exact size of an open file, also above 4 GB, or -1 on failure
+ZipApiWrapper.GetFileSize64   PROCEDURE(LONG hFile)
+FileSize                        GROUP           ! LARGE_INTEGER
+Low                               ULONG
+High                              ULONG
+                                END
+  CODE
+  IF cz_GetFileSizeEx(hFile, ADDRESS(FileSize)) = 0 THEN RETURN -1.
+  RETURN FileSize.High * 4294967296.0 + FileSize.Low
+
+! Moves back to the start of an open file. Returns FALSE on failure
+ZipApiWrapper.RewindFile  PROCEDURE(LONG hFile)
+  CODE
+  RETURN CHOOSE(cz_SetFilePointer(hFile, 0, CZ_NULL, 0) = 0, TRUE, FALSE)
 
 ZipApiWrapper.FlushFileBuffers    PROCEDURE(LONG hFile)
   CODE
