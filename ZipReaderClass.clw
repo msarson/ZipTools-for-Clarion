@@ -14,6 +14,11 @@
   Include('ZipReaderClass.inc'),ONCE
   INCLUDE('ZipToolsClass.inc'),ONCE
 
+! Windows API values used while extracting
+UZ_CREATE_NEW              EQUATE(1)    ! CreateFile: fail if the file exists
+UZ_ERROR_FILE_EXISTS       EQUATE(80)
+UZ_MOVEFILE_REPLACE        EQUATE(1)    ! MoveFileEx: replace an existing file
+
 !====================================================================
 
 !--------------------------------------------------------------------
@@ -49,9 +54,12 @@ BytesWritten      ULONG
 FileHandle        LONG
 FileName          CSTRING(65536)
 FilePath          CSTRING(FILE:MaxFilePath*2)
+TempPath          CSTRING(FILE:MaxFilePath+1)
+TotalWritten      ULONG
+FileComplete      BYTE(FALSE)
 DirectoryPath     CSTRING(FILE:MaxFilePath+1)
 Result            LONG
-OutputDir         CSTRING(FILE:MaxFilePath+1)
+OutputDir        CSTRING(FILE:MaxFilePath+1)
 csZipName         CSTRING(FILE:MaxFilePath+1)
 TotalFiles        LONG
 CurrentFile       LONG
@@ -171,6 +179,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ! comparing a string to '' already ignores trailing blanks.
                 IF Self.UnzipOptions.Password = ''
                   Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+                  Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
                   ClosingWindow = 1
                   POST(EVENT:CloseWindow)
                 ELSE
@@ -187,9 +196,13 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
               FileOpened = CHOOSE(Result = CZ_Z_OK,1,0)
 
               IF FileOpened
-                FileHandle = SELF.ZipApi.CreateFile(FilePath, CZ_GENERIC_WRITE, 0,,CZ_CREATE_ALWAYS, CZ_FILE_ATTRIBUTE_NORMAL, CZ_NULL)
+                ! Write to a temporary file, so an existing file is only replaced
+                ! once the entry has been read and verified completely
+                FileComplete = FALSE
+                TotalWritten = 0
+                FileHandle = SELF.CreateTempFile(FilePath, TempPath)
                 IF FileHandle <> CZ_INVALID_HANDLE_VALUE
-                  Self.Trace('ExtractZipFile: Writing to [' & CLIP(FilePath) & ']')
+                  Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
                   LOOP
                     BytesRead = SELF.ZipApi.unzReadCurrentFile(unzFH, FileBuffer, SIZE(FileBuffer))
                     IF BytesRead < 0
@@ -198,6 +211,12 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       BREAK
                     END
                     IF BytesRead = 0
+                      ! FFFFFFFFh means the real size is stored elsewhere (Zip64)
+                      IF TotalWritten = FileInfo.uncompressed_size OR FileInfo.uncompressed_size = 0FFFFFFFFh
+                        FileComplete = TRUE
+                      ELSE
+                        Self.Errors.SetError('ExtractZipFile: Entry is incomplete [' & CLIP(FileName) & ']', CZ_ZIP_ERR_FILE_READ)
+                      END
                       BREAK
                     END
                     IF NOT SELF.ZipApi.WriteFile(FileHandle, FileBuffer, BytesRead, BytesWritten) OR BytesWritten <> BytesRead
@@ -205,8 +224,12 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       ClosingWindow = 1
                       BREAK
                     END
+                    TotalWritten += BytesWritten
                   END
-                  SELF.ZipApi.CloseFile(FileHandle)
+                  IF NOT SELF.ZipApi.CloseFile(FileHandle)
+                    Self.Errors.SetError('ExtractZipFile: Failed to close output file [' & CLIP(TempPath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+                    FileComplete = FALSE
+                  END
                 ELSE
                   Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                 END
@@ -214,8 +237,19 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 Result = SELF.ZipApi.unzCloseCurrentFile(unzFH)
                 IF Result <> CZ_Z_OK
                   Self.Errors.SetError('ExtractZipFile: unzCloseCurrentFile returned error ', CZ_ZIP_ERR_EXTRACT)
+                  FileComplete = FALSE                    ! Also reports a CRC mismatch
                 END
                 FileOpened = FALSE
+
+                IF TempPath
+                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, UZ_MOVEFILE_REPLACE)
+                    Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+                    FileComplete = FALSE
+                  END
+                  IF NOT FileComplete AND NOT SELF.ZipApi.DeleteFile(TempPath)
+                    Self.Trace('ExtractZipFile: Could not delete temporary file [' & CLIP(TempPath) & ']')
+                  END
+                END
               ELSE
                 Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
                 ClosingWindow = 1
@@ -363,6 +397,36 @@ i                 LONG,AUTO
     RETURN FALSE
   END
   RETURN TRUE
+
+!--------------------------------------------------------------------
+! CreateTempFile - Creates a new temporary file next to the target file
+!
+! Being in the same folder, it can be moved over the target in one step.
+!
+! Parameters:
+!   FilePath - Full path of the target file
+!   TempPath - Receives the path of the temporary file, blank on failure
+!
+! Returns:
+!   File handle, or CZ_INVALID_HANDLE_VALUE on failure
+!--------------------------------------------------------------------
+ZipReaderClass.CreateTempFile PROCEDURE(*CSTRING FilePath, *CSTRING TempPath)
+Folder            CSTRING(FILE:MaxFilePath+1)
+Handle            LONG,AUTO
+Seed              LONG,AUTO
+i                 LONG,AUTO
+  CODE
+  Folder = SUB(FilePath, 1, INSTRING('\', FilePath, -1, LEN(FilePath)))
+  Seed = RANDOM(10000, 99000)
+  LOOP i = 1 TO 100
+    ! Short name, so it fits wherever the folder itself fits
+    TempPath = Folder & 'zt' & Seed + i & '.tmp'
+    Handle = SELF.ZipApi.CreateFile(TempPath, CZ_GENERIC_WRITE, 0,,UZ_CREATE_NEW, CZ_FILE_ATTRIBUTE_NORMAL, CZ_NULL)
+    IF Handle <> CZ_INVALID_HANDLE_VALUE THEN RETURN Handle.
+    IF SELF.ZipApi.GetLastError() <> UZ_ERROR_FILE_EXISTS THEN BREAK.
+  END
+  TempPath = ''
+  RETURN CZ_INVALID_HANDLE_VALUE
 
 ZipReaderClass.GetZipTotalSize PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
