@@ -887,7 +887,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
    
    ! Relative path
    FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
-   IF BasePrefix <> '' AND SUB(FullName, 1, LEN(BasePrefix)) = BasePrefix
+   ! Windows paths ignore case; the entry keeps the case of the file name
+   IF BasePrefix <> '' AND UPPER(SUB(FullName, 1, LEN(BasePrefix))) = UPPER(BasePrefix)
      RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
    ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
      RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
