@@ -57,9 +57,11 @@ FilePath          CSTRING(FILE:MaxFilePath*2)
 TempPath          CSTRING(FILE:MaxFilePath+1)
 TotalWritten      ULONG
 FileComplete      BYTE(FALSE)
+MoveFlags         LONG
+RefusedCount      LONG                ! Existing files kept because of UZ_OVERWRITE_FAIL
 DirectoryPath     CSTRING(FILE:MaxFilePath+1)
 Result            LONG
-OutputDir        CSTRING(FILE:MaxFilePath+1)
+OutputDir         CSTRING(FILE:MaxFilePath+1)
 csZipName         CSTRING(FILE:MaxFilePath+1)
 TotalFiles        LONG
 CurrentFile       LONG
@@ -162,6 +164,8 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ClosingWindow = 1
                 POST(EVENT:CloseWindow)
               END
+            ELSIF SELF.KeepExistingFile(FilePath, MoveFlags, RefusedCount)
+              Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
             ELSE
               DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
               IF DirectoryPath
@@ -242,7 +246,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 FileOpened = FALSE
 
                 IF TempPath
-                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, UZ_MOVEFILE_REPLACE)
+                  IF FileComplete AND NOT SELF.ZipApi.MoveFileEx(TempPath, FilePath, MoveFlags)
                     Self.Errors.SetError('ExtractZipFile: Failed to replace output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                     FileComplete = FALSE
                   END
@@ -292,6 +296,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
       Self.Trace('ExtractZipFile: Closing window event received')
       BREAK
     END
+  END
+
+  ! Report files that were not replaced, unless something worse happened
+  IF RefusedCount > 0 AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
+    Self.Errors.SetError('ExtractZipFile: ' & RefusedCount & ' existing file(s) not replaced', CZ_ZIP_ERR_FILE_EXISTS)
   END
 
   ! Prepare return value
@@ -397,6 +406,37 @@ i                 LONG,AUTO
     RETURN FALSE
   END
   RETURN TRUE
+
+!--------------------------------------------------------------------
+! KeepExistingFile - Applies the Overwrite option to one target file
+!
+! Parameters:
+!   FilePath     - Full path of the target file
+!   MoveFlags    - Receives the MoveFileEx flags to use; replacing is only
+!                  allowed when the option or the user said so
+!   RefusedCount - Increased when the option forbids replacing the file
+!
+! Returns:
+!   TRUE if the target exists and must be left alone, FALSE to extract
+!--------------------------------------------------------------------
+ZipReaderClass.KeepExistingFile PROCEDURE(*CSTRING FilePath, *LONG MoveFlags, *LONG RefusedCount)
+  CODE
+  MoveFlags = 0
+  IF SELF.ZipApi.GetFileAttributes(FilePath) = -1 THEN RETURN FALSE.   ! No such file
+
+  CASE SELF.UnzipOptions.Overwrite
+  OF UZ_OVERWRITE_SILENT
+    MoveFlags = UZ_MOVEFILE_REPLACE
+  OF UZ_OVERWRITE_ASK
+    IF MESSAGE('File already exists:|' & FilePath & '||Replace it?', 'Extract Files', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No) <> BUTTON:Yes
+      RETURN TRUE
+    END
+    MoveFlags = UZ_MOVEFILE_REPLACE
+  ELSE
+    RefusedCount += 1
+    RETURN TRUE
+  END
+  RETURN FALSE
 
 !--------------------------------------------------------------------
 ! CreateTempFile - Creates a new temporary file next to the target file

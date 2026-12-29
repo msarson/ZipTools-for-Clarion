@@ -122,6 +122,7 @@ CloseFile               PROCEDURE(UNSIGNED hObject),BOOL,PROC
 GetLastError            PROCEDURE(),ULONG
 CreateDirectory         PROCEDURE(*CSTRING lpPathName),BOOL
 DeleteFile              PROCEDURE(*CSTRING lpFileName),BOOL
+GetFileAttributes       PROCEDURE(*CSTRING lpFileName),LONG
 MoveFileEx              PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL
 GetFullPathName         PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer),ULONG
 GetCurrentDirectory     PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC

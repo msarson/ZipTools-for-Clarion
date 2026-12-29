@@ -56,6 +56,7 @@
               cz_GetLastError(),ULONG,PASCAL,RAW,NAME('GetLastError')
               cz_CreateDirectory(LONG lpPathName, LONG lpSecurityAttributes),BOOL,PASCAL,RAW,NAME('CreateDirectoryA')
               cz_DeleteFile(*CSTRING lpFileName),BOOL,PROC,PASCAL,RAW,NAME('DeleteFileA')
+              cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
@@ -527,6 +528,11 @@ ZipApiWrapper.CreateDirectory PROCEDURE(*CSTRING lpPathName)
 ZipApiWrapper.DeleteFile  PROCEDURE(*CSTRING lpFileName)
   CODE
   RETURN cz_DeleteFile(lpFileName)
+
+! Returns the file attributes, or -1 if the file does not exist
+ZipApiWrapper.GetFileAttributes   PROCEDURE(*CSTRING lpFileName)
+  CODE
+  RETURN cz_GetFileAttributes(lpFileName)
 
 ZipApiWrapper.MoveFileEx  PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags)
   CODE
