@@ -58,6 +58,8 @@ FileName          CSTRING(65536)
 FilePath          CSTRING(FILE:MaxFilePath*2)
 TempPath          CSTRING(FILE:MaxFilePath+1)
 TotalWritten      ULONG
+SizeUnknown       BYTE(FALSE)
+EntryCrc          ULONG
 FileComplete      BYTE(FALSE)
 MoveFlags         LONG
 RefusedCount      LONG                ! Existing files kept because of UZ_OVERWRITE_FAIL
@@ -217,6 +219,10 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                 ! once the entry has been read and verified completely
                 FileComplete = FALSE
                 TotalWritten = 0
+                EntryCrc = 0
+                ! FFFFFFFFh means the real size is stored elsewhere (Zip64). In decimal,
+                ! because a ULONG is never equal to 0FFFFFFFFh in Clarion
+                SizeUnknown = CHOOSE(FileInfo.uncompressed_size = 4294967295, TRUE, FALSE)
                 FileHandle = SELF.CreateTempFile(FilePath, TempPath)
                 IF FileHandle <> CZ_INVALID_HANDLE_VALUE
                   Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
@@ -228,8 +234,9 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       BREAK
                     END
                     IF BytesRead = 0
-                      ! FFFFFFFFh means the real size is stored elsewhere (Zip64)
-                      IF TotalWritten = FileInfo.uncompressed_size OR FileInfo.uncompressed_size = 0FFFFFFFFh
+                      ! The DLL checks the CRC only after reading the whole stated size, so
+                      ! without a known size it has to be checked here
+                      IF (NOT SizeUnknown AND TotalWritten = FileInfo.uncompressed_size) OR (SizeUnknown AND EntryCrc = FileInfo.crc)
                         FileComplete = TRUE
                       ELSE
                         Self.Errors.SetError('ExtractZipFile: Entry is incomplete [' & CLIP(FileName) & ']', CZ_ZIP_ERR_FILE_READ)
@@ -242,6 +249,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                       BREAK
                     END
                     TotalWritten += BytesWritten
+                    IF SizeUnknown THEN EntryCrc = SELF.ZipApi.crc32(EntryCrc, FileBuffer, BytesRead).
                   END
                   IF FileComplete AND NOT SELF.ZipApi.SetFileDosTime(FileHandle, FileInfo.dosDate)
                     Self.Trace('ExtractZipFile: No valid date stored for [' & CLIP(FileName) & ']')
