@@ -545,12 +545,15 @@ TracezipOpenNewFileInZip3Error    Routine
 !   password       - Blank for no encryption
 !   crcForCrypting - CRC of the uncompressed data, needed with a password
 !   zip64          - 1 if the entry can be 4 GB or larger, otherwise 0
+!   raw            - 1 if the caller writes data that is already compressed with
+!                    method and level, and closes with zipCloseFileInZipRaw. The
+!                    DLL still encrypts it if there is a password
 !
 ! Returns:
 !   0 on success. CZ_ZIP_ERR_NAME if the name cannot be stored correctly, and
 !   CZ_ZIP_ERR_DLL if the DLL is not loaded or too old for zip64
 !--------------------------------------------------------------------
-ZipApiWrapper.zipOpenNewEntry PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64)
+ZipApiWrapper.zipOpenNewEntry PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0)
 StoredName                      CSTRING(SIZE(filename) * 3 + 1)     ! UTF-8 needs up to 3 bytes for one
 NamePtr                         LONG,AUTO
 PasswordPtr                     LONG,AUTO
@@ -570,13 +573,13 @@ RetValue                        LONG,AUTO
   PasswordPtr = CHOOSE(LEN(CLIP(password)) = 0, CZ_NULL, ADDRESS(password))
   IF fp_zipOpenNewFileInZip4_64 <> 0
     RetValue = cz_zipOpenNewFileInZip4_64(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags, zip64)
   ELSIF fp_zipOpenNewFileInZip4 <> 0
     RetValue = cz_zipOpenNewFileInZip4(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting, 0, Flags)
   ELSE
     RetValue = cz_zipOpenNewFileInZip3(zipFile, NamePtr, ADDRESS(zipfi), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, |
-      method, level, 0, 15, 8, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
+      method, level, raw, CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, PasswordPtr, crcForCrypting)
   END
   RETURN RetValue
 

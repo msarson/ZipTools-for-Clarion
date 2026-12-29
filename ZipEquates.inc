@@ -61,6 +61,13 @@ CZ_Z_RLE               EQUATE(3)   ! RLE
 CZ_Z_DEFAULT_STRATEGY  EQUATE(0)   ! Default strategy
 
 !*************************************************************************
+! Deflate settings: the same for data compressed by the DLL and by ZipWriterClass
+!*************************************************************************
+CZ_Z_WINDOW_BITS  EQUATE(15)        ! 32 KB window. deflateInit2_ needs it negative for data in a ZIP
+CZ_Z_MEM_LEVEL    EQUATE(8)         ! zlib default
+CZ_ZLIB_VERSION   EQUATE('1.2.11')  ! For deflateInit2_: zlib only compares the first character
+
+!*************************************************************************
 ! Data Types
 !*************************************************************************
 CZ_Z_BINARY   EQUATE(0)   ! Binary data
