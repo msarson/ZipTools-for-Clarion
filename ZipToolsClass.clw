@@ -14,9 +14,6 @@
             
             ! Thread procedure
             ProcessFilesThread(STRING pAddr, STRING ThreadNo)
-            GetThreadData(LONG i), *ZipWorkerClass
-            SetThreadData(LONG i, *ZipWorkerClass td)
-            DisposeAllThreadData()
 
 
           END
@@ -146,9 +143,6 @@ ZipToolsClass.Destruct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipToolsClass.Reset    PROCEDURE()
  CODE
- ! Ensure ThreadDataGroup is clean first
- DisposeAllThreadData()
- 
  ! Dispose of existing objects
  DISPOSE(SELF.ZipApi)
  DISPOSE(SELF.Writer)
@@ -257,6 +251,9 @@ FilesPerThread              LONG
 ErrorCount                  LONG
 zipFH                       LONG
 td                          &ZipWorkerClass
+Workers                     QUEUE                    ! this call's workers; never shared with another call
+Ref                           &ZipWorkerClass
+                            END
 ZipMutex                    &IMutex
 CompletedThreads            LONG
 ThreadCount                 LONG(8)
@@ -400,7 +397,9 @@ TotalFileSize               ULONG
 
         ! Pass total file size to InitThreadData for better workload distribution
         td.InitThreadData(zipFH, ZipMutex, FileQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
-        SetThreadData(i, td)
+        CLEAR(Workers)
+        Workers.Ref &= td
+        ADD(Workers)
 
         WorkerThreads[i] = START(ProcessFilesThread, 32000, ADDRESS(td), i)
         IF WorkerThreads[i] = 0
@@ -432,8 +431,9 @@ TotalFileSize               ULONG
           ThreadErrors = BAND(NotifyParam, 0FFFFh)      ! lower 16 bits
           
           ! Get thread data to access timing information
-          td &= GetThreadData(ThreadNum)
-          IF NOT td &= NULL
+          GET(Workers, ThreadNum)
+          IF NOT ERRORCODE()
+            td &= Workers.Ref
             Self.Trace('CreateZipFile: Thread ' & ThreadNum & ' completed in ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds')
           END
           
@@ -447,11 +447,10 @@ TotalFileSize               ULONG
           IF CompletedThreads = ThreadCount
             ! Log timing summary for all threads
             Self.Trace('CreateZipFile: Thread timing summary:')
-            LOOP i = 1 TO ThreadCount
-              td &= GetThreadData(i)
-              IF NOT td &= NULL
-                Self.Trace('  Thread ' & i & ': ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds, ' & RECORDS(td.FileQueue) & ' files')
-              END
+            LOOP i = 1 TO RECORDS(Workers)
+              GET(Workers, i)
+              td &= Workers.Ref
+              Self.Trace('  Thread ' & i & ': ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds, ' & RECORDS(td.FileQueue) & ' files')
             END
             BREAK
           END
@@ -480,9 +479,10 @@ TotalFileSize               ULONG
   ! GetErrorMessage() report the real cause (e.g. a file still open for output
   ! -> CZ_ZIP_ERR_FILE_OPEN) instead of leaving the code at 0 (Success).
   IF Self.Errors.GetErrorCode() = CZ_Z_OK
-    LOOP i = 1 TO ThreadCount
-      td &= GetThreadData(i)
-      IF NOT td &= NULL AND NOT td.Errors &= NULL
+    LOOP i = 1 TO RECORDS(Workers)
+      GET(Workers, i)
+      td &= Workers.Ref
+      IF NOT td.Errors &= NULL
         IF td.Errors.GetErrorCode() <> CZ_Z_OK
           Self.Errors.SetError('CreateZipFile: Worker thread ' & i, td.Errors.GetErrorCode())
           BREAK
@@ -491,7 +491,13 @@ TotalFileSize               ULONG
     END
   END
 
-  DisposeAllThreadData()
+  ! Dispose this call's workers
+  LOOP i = 1 TO RECORDS(Workers)
+    GET(Workers, i)
+    td &= Workers.Ref
+    DISPOSE(td)
+  END
+  FREE(Workers)
 
   ! Clean up
   IF NOT ZipMutex &= NULL
@@ -931,86 +937,3 @@ FileExt                 CSTRING(10)  ! For storing file extension
  NotifyParam = BSHIFT(ThreadContext.ThreadNumber,16) + BAND(ThreadContext.ErrorCount,0FFFFh)
  NOTIFY(CZ_ZIP_NOTIFY:ThreadComplete, ThreadContext.CallerThread, NotifyParam)
  RETURN
-!--------------------------------------------------------------------
-! GetThreadData - Retrieves the thread data for a specific thread
-!
-! Parameters:
-!   i - Thread index (1-based)
-!
-! Returns:
-!   Reference to the ZipWorkerClass object for the specified thread
-!--------------------------------------------------------------------
-GetThreadData PROCEDURE(LONG i)
-  CODE
-  CASE i
-  OF 1 ; RETURN ThreadDataGroup.Ref1
-  OF 2 ; RETURN ThreadDataGroup.Ref2
-  OF 3 ; RETURN ThreadDataGroup.Ref3
-  OF 4 ; RETURN ThreadDataGroup.Ref4
-  OF 5 ; RETURN ThreadDataGroup.Ref5
-  OF 6 ; RETURN ThreadDataGroup.Ref6
-  OF 7 ; RETURN ThreadDataGroup.Ref7
-  OF 8 ; RETURN ThreadDataGroup.Ref8
-  ELSE ; RETURN NULL
-  END
-
-!--------------------------------------------------------------------
-! SetThreadData - Sets the thread data for a specific thread
-!
-! Parameters:
-!   i - Thread index (1-based)
-!   td - Reference to the ZipWorkerClass object to store
-!--------------------------------------------------------------------
-SetThreadData PROCEDURE(LONG i, *ZipWorkerClass td)
-  CODE
-  CASE i
-  OF 1 ; ThreadDataGroup.Ref1 &= td
-  OF 2 ; ThreadDataGroup.Ref2 &= td
-  OF 3 ; ThreadDataGroup.Ref3 &= td
-  OF 4 ; ThreadDataGroup.Ref4 &= td
-  OF 5 ; ThreadDataGroup.Ref5 &= td
-  OF 6 ; ThreadDataGroup.Ref6 &= td
-  OF 7 ; ThreadDataGroup.Ref7 &= td
-  OF 8 ; ThreadDataGroup.Ref8 &= td
-  END
-
-!--------------------------------------------------------------------
-! DisposeAllThreadData - Cleans up all thread data objects
-!
-! This procedure disposes of all ZipWorkerClass objects stored in the
-! ThreadDataGroup to prevent memory leaks when threads complete.
-!--------------------------------------------------------------------
-DisposeAllThreadData  PROCEDURE()
-  CODE
-  IF NOT ThreadDataGroup.Ref1 &= NULL
-    DISPOSE(ThreadDataGroup.Ref1)
-    ThreadDataGroup.Ref1 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref2 &= NULL
-    DISPOSE(ThreadDataGroup.Ref2)
-    ThreadDataGroup.Ref2 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref3 &= NULL
-    DISPOSE(ThreadDataGroup.Ref3)
-    ThreadDataGroup.Ref3 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref4 &= NULL
-    DISPOSE(ThreadDataGroup.Ref4)
-    ThreadDataGroup.Ref4 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref5 &= NULL
-    DISPOSE(ThreadDataGroup.Ref5)
-    ThreadDataGroup.Ref5 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref6 &= NULL
-    DISPOSE(ThreadDataGroup.Ref6)
-    ThreadDataGroup.Ref6 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref7 &= NULL
-    DISPOSE(ThreadDataGroup.Ref7)
-    ThreadDataGroup.Ref7 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref8 &= NULL
-    DISPOSE(ThreadDataGroup.Ref8)
-    ThreadDataGroup.Ref8 &= NULL
-  END
