@@ -734,7 +734,7 @@ FileHandle                  LONG
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   END
  ! Anything but the end of the list means that the archive is damaged
-  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Errors.SetError('GetZipTotalBytes: Error reading the list of files', Result)
   END
  
@@ -832,7 +832,7 @@ FileInfo  LIKE(UnzipFileInfoType)
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   END
  ! Anything but the end of the list means that the archive is damaged
-  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Errors.SetError('GetZipFileCount: Error reading the list of files', Result)
   END
  
@@ -995,7 +995,7 @@ i                           LONG,AUTO
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   END
  ! Anything but the end of the list means that the archive is damaged
-  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
     Self.Errors.SetError('GetZipContents: Error reading the list of files', Result)
   END
  

@@ -735,7 +735,8 @@ RetValue                                LONG
 
   RETURN RetValue
 
-! Gets the uncompressed size of the current entry, also above 4 GB (Zip64)
+! Gets the uncompressed size of the current entry, also above 4 GB (Zip64).
+! Returns CZ_ZIP_ERR_DLL if the DLL is too old to give a size above 4 GB
 ZipApiWrapper.unzGetCurrentFileSize   PROCEDURE(LONG unzFile, *REAL UncompressedSize)
 Info                                    LIKE(UnzipFileInfoType)
 Info64                                  GROUP           ! unz_file_info64
@@ -751,6 +752,9 @@ RetValue                                LONG,AUTO
   UncompressedSize = 0
   IF fp_unzGetCurrentFileInfo64 = 0
     RetValue = SELF.unzGetCurrentFileInfo(unzFile, Info, NoName, 0, CZ_NULL, 0, CZ_NULL, 0)
+    ! FFFFFFFFh means that the real size is in the Zip64 data. It is written in
+    ! decimal because a ULONG is never equal to 0FFFFFFFFh in Clarion
+    IF RetValue = 0 AND Info.uncompressed_size = 4294967295 THEN RetValue = CZ_ZIP_ERR_DLL.
     IF RetValue = 0 THEN UncompressedSize = Info.uncompressed_size.
   ELSE
     RetValue = cz_unzGetCurrentFileInfo64(unzFile, ADDRESS(Info64), CZ_NULL, 0, CZ_NULL, 0, CZ_NULL, 0)
