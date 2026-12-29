@@ -6,9 +6,10 @@ All notable changes to the ZipTools project will be documented in this file.
 
 ### ⚠️ Breaking Changes ⚠️
 - **Extracting now follows the `Overwrite` option.** Before, existing files were always replaced, whatever the option said (#7).
-  - `UZ_OVERWRITE_ASK` (0) shows a Yes/No message for each file that already exists. **0 is the default, so a program that never sets `Overwrite` now shows this message.** Programs that run unattended must set `UZ_OVERWRITE_SILENT` to keep the old behaviour. Answering No is not an error.
+  - `UZ_OVERWRITE_ASK` (0) shows a message for each file that already exists: Yes, Yes to all, No or Cancel. **0 is the default, so a program that never sets `Overwrite` now shows this message.** Programs that run unattended must set `UZ_OVERWRITE_SILENT` to keep the old behaviour. No keeps the file and is not an error. Cancel stops the extraction and returns `CZ_ZIP_ERR_FILE_EXISTS2` (-210).
   - `UZ_OVERWRITE_FAIL` (1) keeps existing files, extracts the rest, and returns `CZ_ZIP_ERR_FILE_EXISTS` (-1002).
-- Extraction stops with error -206 at an entry whose name is unsafe, such as `..\file.txt`, a full path or a device name, or whose full path is too long (260 characters or more). Files extracted before it stay on disk (#3)
+- A file that another program has open is only replaced if that program allows it to be deleted. Otherwise the old file stays and the error is -1007 (#8)
+- Extraction stops with error -206 at an entry whose name is unsafe, such as `..\file.txt`, `C:\file.txt` or a device name, or whose full path is too long (260 characters or more). Files extracted before it stay on disk (#3)
 - A blank `OutputFolder` is now an error (-209) instead of meaning the current folder (#3)
 - A missing password returns -209 instead of -206. An entry with less data than the ZIP says is now an error (#8)
 - `IncludeBaseFolder=TRUE`, the default when selecting a folder, now puts that folder's name in the ZIP entry names. It had no effect before (#17)
@@ -16,6 +17,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - `CreateDirectoriesFromPath` treats its whole argument as a folder. Remove the file name before calling it (#5)
 - `ZipApiWrapper.WaitForThread` takes a Windows handle, not a Clarion thread number, and has an optional timeout (#30)
 - Removed the internal `ThreadDataGroup` from ZipToolsClass.inc (#11)
+- `CreateZipFile` no longer sends the `CZ_ZIP_NOTIFY` notifications (#16)
 - Trace messages are off by default. Set `CZ_TRACEON` to 1 in ZipEquates.inc to turn them on (#13)
 
 ### Added
@@ -27,6 +29,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - Two `CreateZipFile` calls at the same time could crash each other (#11)
 - `CreateZipFile` could wait forever when a worker did not start (#16)
 - `CreateZipFile` reported success when closing the ZIP failed (#12)
+- `BaseFolder` works with or without a trailing backslash. Without one, entry names started with a slash (#11)
 - Unsafe entry names could write files outside the output folder (#3)
 - A wrong password or damaged entry destroyed the existing file. Files are now replaced only after the entry has been read completely (#8)
 - Files in folders with a dot in the name were not extracted (#5)

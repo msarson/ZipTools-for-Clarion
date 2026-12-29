@@ -190,7 +190,7 @@ UnzipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 ```
 
 **Overwrite Options:**
-- `UZ_OVERWRITE_ASK` (0): Prompt user if file exists. This is the default if you do not set `Overwrite`
+- `UZ_OVERWRITE_ASK` (0): Prompt user if file exists (Yes, Yes to all, No, Cancel). This is the default if you do not set `Overwrite`
 - `UZ_OVERWRITE_FAIL` (1): Keep existing files, extract the rest and return -1002
 - `UZ_OVERWRITE_SILENT` (2): Overwrite existing files without asking
 
