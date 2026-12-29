@@ -235,6 +235,7 @@ Result                   LONG,AUTO
   CODE
   SELF.StartReading('ExtractZipFile', Options)
   Result = Self.Reader.ExtractZipFile(Options)
+  Self.ErrorFile = Self.Reader.ErrorFile
   RETURN SELF.EndReading('ExtractZipFile', Result)
 
 !--------------------------------------------------------------------

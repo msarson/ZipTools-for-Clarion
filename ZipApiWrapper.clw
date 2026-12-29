@@ -702,12 +702,30 @@ RetValue                            LONG,AUTO
       RetValue = CZ_END_OF_LIST
     END
   END
+  SELF.ListHandle = unzFile
+  SELF.ListEntry  = 1
   RETURN RetValue
 
 ZipApiWrapper.unzGoToNextFile PROCEDURE(LONG unzFile)
+GlobalInfo                      GROUP           ! unz_global_info
+number_entry                      ULONG
+size_comment                      ULONG
+                                END
+RetValue                        LONG,AUTO
   CODE
   IF Self.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
-  RETURN cz_unzGoToNextFile(unzFile)
+  RetValue = cz_unzGoToNextFile(unzFile)
+  IF SELF.ListHandle <> unzFile THEN RETURN RetValue.
+  IF RetValue = CZ_Z_OK
+    SELF.ListEntry += 1
+  ELSIF RetValue = CZ_ZIP_BADZIPFILE AND SELF.ListEntry = 65535 AND fp_unzGetGlobalInfo <> 0
+    ! With exactly 65535 entries the DLL does not trust that number: it reads on after the
+    ! last entry, and reports an archive that is good as damaged
+    IF cz_unzGetGlobalInfo(unzFile, ADDRESS(GlobalInfo)) = CZ_Z_OK AND GlobalInfo.number_entry = 65535
+      RetValue = CZ_END_OF_LIST
+    END
+  END
+  RETURN RetValue
 
 ZipApiWrapper.unzOpenCurrentFilePassword  PROCEDURE(LONG unzFile, *CSTRING password)
 pwdPtr                                      LONG

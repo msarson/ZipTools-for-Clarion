@@ -9,6 +9,9 @@ All notable changes to the ZipTools project will be documented in this file.
 - Replacing an existing ZIP (`CZ_ZIP_OVERWRITE_SILENT`, or Yes to the question) writes the new one to a temporary file in the same folder, and swaps them at the end. This needs disk space for both. The old ZIP is kept if the new one cannot be written, closed or put in its place (-1007 or -1005), if an entry is incomplete (-1010), or if a worker thread did not run (-1001). Before, the old ZIP was lost. A file that cannot be opened still does not stop the replacement (#39)
 - That is only done where it is possible. The old ZIP is written directly, as before, if a temporary file cannot be created in its folder, if another program has it open in a way that prevents replacing it, or if it is a link or has more than one hard link. This cannot be cancelled (#39)
 - If the program closes while it extracts, the extraction stops and returns -215. Before, it returned 0 (#39)
+- `ExtractZipFile` sets `ZipToolsClass.ErrorFile` to the file the error is about, or clears it. Before, it did not change it (#44)
+- `ZipWriterClass.AddFileToZip` and `WritePrecompressedToZip` refuse a password of only spaces with error -209, as `CreateZipFile` does. Before, they stored the file without encryption (#44)
+- `WritePrecompressedToZip` with `UseStoreMethod` gives error -209 if the two sizes differ (#44)
 - A class derived from one of these classes may need another name for a member that is now in the class itself (#39):
   - `ZipToolsClass`: `Cancel`, `IsCancelled`, `CheckCancel`, `ShowCancelButton`, `CancelRequest`, `LastAsked`
   - `ZipReaderClass`: `Owner`, `MovedOldFile`, `CancelPressed`, `Stopping`, `CreateTempFile`, `MoveIntoPlace`
@@ -20,6 +23,7 @@ All notable changes to the ZipTools project will be documented in this file.
   - `ZipReaderClass`: `TestZipFile`, `ExtractFiles`, `ErrorFile`, `ReadEntries`, `HasAllEntries`, `NameHash`, `IsChosenName`, `IsChosenPattern`, `MatchesPattern`, `UseSlashes`
   - `ZipWriterClass`: `CheckDirectory`, `RecordSize`
   - `ZipApiWrapper`: `NextChar`, `HasFileSize64`
+- The same for `ZipWriterClass.IsBlankPassword`, and for `ListHandle` and `ListEntry` in `ZipApiWrapper` (#44)
 
 ### Added
 - `ZipToolsClass.TestZipFile` checks every file in a ZIP without writing anything. It returns 0 if the ZIP is good; otherwise `ErrorFile` is the first damaged file. See [ZipToolsClass](docs/ZipToolsClass.md#testzipfile) (#40)
@@ -28,6 +32,9 @@ All notable changes to the ZipTools project will be documented in this file.
 - `ZipWriterClass.FindDirectory` and `RemoveLastEntry`, and `ZipApiWrapper.SeekFile`, `TruncateFile` and `GetFileLinks` (#39)
 
 ### Fixed
+- `WritePrecompressedToZip` compressed its data a second time, so extracting gave the compressed data instead of the file. It now stores the data unchanged, with the size and CRC of the original file. `CreateZipFile` does not use this method (#44)
+- Extracting, testing or listing a ZIP with exactly 65535 files gave error -103 at the end, although the ZIP was good (#44)
+- If Windows renames an existing file while it is being replaced during extraction, and it cannot get its name back, the error is -1007 and `ErrorFile` is where it is now (#44)
 - Extracting a file compares its whole size with what the ZIP says. Before, a wrong size was not noticed if it was wrong by exactly 4 GB or a multiple of it. A `zlibwapi.dll` without the function `unzGetCurrentFileInfo64` still works as before (#40)
 - `CreateZipFile` could wait forever if the program closed at the moment the zip started (#39)
 - An existing ZIP with the hidden attribute can be replaced (#39)
