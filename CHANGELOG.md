@@ -19,8 +19,23 @@ All notable changes to the ZipTools project will be documented in this file.
 - Removed the internal `ThreadDataGroup` from ZipToolsClass.inc (#11)
 - `CreateZipFile` no longer sends the `CZ_ZIP_NOTIFY` notifications (#16)
 - Trace messages are off by default. Set `CZ_TRACEON` to 1 in ZipEquates.inc to turn them on (#13)
+- `GetZipContents` returns real Clarion values in `ZipFileDate` and `ZipFileTime`, or 0 if the stored value is invalid. Before, they were swapped and in DOS format, so remove any conversion your code does (#1)
+- `GetZipContents` returns the CRC as 8 hexadecimal digits. Before, it was a decimal number that could be cut off (#19)
+- `GetZipTotalSize` returns -1 with error -212 when the total is more than a `LONG` can hold (2 GB). Use the new `GetZipTotalBytes` for any size (#24)
+- Listing a damaged ZIP is an error. Before, you could get part of the list with no error. Listing a ZIP that does not exist gives -1004 instead of -1 (#24)
+- A missing or unusable zlib DLL no longer closes the program. Every call returns error -213 instead, and the next call tries again (#25)
+- A file name that cannot be used on this PC gives error -214. When extracting, this stops at that entry; files extracted before it stay on disk (#2)
+- When two files would get the same name in the ZIP, the first is stored and the other gives error -1008. Upper and lower case count as the same, also for accented letters (#18)
+- `.` and `..` parts in a path are resolved before the file gets its name in the ZIP. `AddZipFolder` returns the resolved path in `FolderPath` (#18)
+- The date in the ZIP comes from the file itself. The date in the queue is only used if that cannot be read (#34)
+- A password of only spaces is refused with error -209. Before, it made a ZIP without encryption. In a ZIP with a password, empty files are now stored without encryption, because they have no data (#22)
+- A failed write gives -1010 instead of -1007 (#10)
 
 ### Added
+- Files of 4 GB and more, and ZIP files of more than 4 GB. With a zlibwapi.dll that is too old for this, such a file gives error -1009 (#9)
+- `ZipFileUtilitiesClass` and your own code can set a `BaseFolder` for each queue record, so one ZIP can hold files from several folders. It goes before `ZipToolsClass.BaseFolder`, and is ignored if the file is not in it (#18)
+- `ZipToolsClass.ErrorFile` is the name of the file that the error code is about (#10)
+- `ZipReaderClass.GetZipTotalBytes` (#24)
 - `CZ_ZIP_OVERWRITE_APPEND` adds files to an existing ZIP. Before, it replaced the ZIP (#6). Adding a name that is already in the ZIP makes a second entry with that name. The existing ZIP is changed in place, so keep a copy if you cannot afford to lose it
 - `ZipFileUtilitiesClass.AddSelectedFiles` and `AddZipFolder`, to fill the file queue without showing a dialog (#14, #17)
 
@@ -41,6 +56,18 @@ All notable changes to the ZipTools project will be documented in this file.
 - InstallZipTools.bat works with spaces and special characters in paths and from any current folder, and reports failed copies. Put quotes around a path with spaces (#26)
 - Template: removed two options that did nothing and a missing image (#31)
 - Test program: keeps the options you choose and shows extraction errors (#33)
+- File names with accents and other non-English letters are stored as UTF-8, so other programs read them correctly, and names from other programs are read correctly. Names are limited to the letters of the PC's Windows language setting. ZIP files made by earlier versions keep their right names only on a PC with the same setting (#2)
+- Files over 4 GB were cut short without an error (#9)
+- Large files were read into memory whole. Files over 4 MB are now read in pieces, so memory use stays low (#10)
+- `ZipOptions.Comment` was ignored (#21)
+- The rules for storing files and for the compression level were never applied (#20)
+- Empty folders were left out of the ZIP (#22)
+- Files changed in the other half of the year were stored one hour off because of summer time (#34)
+- Folders were not marked as folders in `GetZipContents` (#19)
+
+### Known limits
+- If reading or writing a file over 4 MB fails halfway, the call returns -1010 and an incomplete copy of that file stays in the ZIP. zlib cannot remove it
+- Password-protected ZIP files use the old ZIP encryption, which is weak. AES is not supported
 
 ## [1.4.0] - 2025-10-03
 

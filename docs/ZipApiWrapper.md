@@ -417,6 +417,7 @@ The wrapper also provides access to several Windows API functions for file opera
 - `SetFileDosTime`, `GetFileDosTime`: Sets or gets the date and time of a file
 - `GetFileAttributes`, `GetFullPathName`: Gets the attributes or full path of a file
 - `ReplaceFile`, `MoveFileEx`: Replaces or moves a file
+- `UpperCase`: Makes a name upper case the way Windows does, including accented letters
 - `FlushFileBuffers`: Flushes file buffers to disk
 - `MemCpy`: Copies memory from one location to another
 - `ODS`: Outputs a debug string

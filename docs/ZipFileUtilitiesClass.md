@@ -97,7 +97,7 @@ AddZipFolder(*CSTRING FolderPath, *ZipQueueType FileQueue, BYTE IncludeBaseFolde
 ```
 
 **Parameters:**
-- `FolderPath`: Folder to add. If blank, nothing happens
+- `FolderPath`: Folder to add. If blank, nothing happens. Returns the path with a trailing backslash and with `.` and `..` parts resolved
 - `FileQueue`: Queue to add to
 - `IncludeBaseFolder`: TRUE to keep the folder's own name in entry names. It has no effect on a drive root
 - `BaseFolder`: Returns the path to strip from queue names. It is also stored in each queue record

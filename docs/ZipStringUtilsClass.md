@@ -22,6 +22,8 @@ EnsureTrailingSlash     PROCEDURE(STRING path),STRING
 GetFileNameOnly         PROCEDURE(STRING path),STRING
 GetPathOnly             PROCEDURE(STRING path),STRING
 GetEntryName            PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
+IsInFolder              PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),BYTE
+ResolvePath             PROCEDURE(STRING path, BYTE always=FALSE),STRING
 Start                   PROCEDURE()
 
 ! Private state
@@ -308,7 +310,32 @@ GetEntryName PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
 
 #### Returns
 
-The entry name, or blank for a folder without one (the base folder, a drive root).
+The entry name, or blank for a folder without one (the base folder, a drive root). It never has a drive letter or a `.` or `..` part.
+
+### IsInFolder
+
+Tells if a file or folder is the base folder or is under it. The parameters are the same as for `GetEntryName`.
+
+```clarion
+IsInFolder PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),BYTE
+```
+
+### ResolvePath
+
+Gives the full path of a path with `.` or `..` parts. The path does not have to exist.
+
+```clarion
+ResolvePath PROCEDURE(STRING path, BYTE always=FALSE),STRING
+```
+
+#### Parameters
+
+- `path` - The path
+- `always` - TRUE to give the full path of any relative path
+
+#### Returns
+
+The path with backslashes. If there is nothing to resolve, or Windows cannot do it, nothing else is changed.
 
 ## Private Helper Methods
 

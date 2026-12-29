@@ -29,14 +29,15 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
 **How files are stored:**
 - Each file's date and time come from the file on disk.
 - Folders, including empty ones, get their own entry.
-- A file name is stored relative to the queue record's `BaseFolder`, or if that is blank, to the `BaseFolder` property. With neither, only the file name is stored.
-- If two files would get the same name in the ZIP (upper and lower case count as the same), the first is stored, the others are left out and the error is -1008.
+- A file name is stored relative to the queue record's `BaseFolder`, or if that is blank or does not contain the file, to the `BaseFolder` property. With neither, only the file name is stored.
+- `.` and `..` parts in a path are resolved first, so they never end up in the ZIP.
+- If two files would get the same name in the ZIP (upper and lower case count as the same, also for accented letters), the first is stored, the others are left out and the error is -1008.
 - Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
 - With `CZ_ZIP_OVERWRITE_APPEND` the existing ZIP is changed in place. A name that is already in the ZIP is added a second time.
 
 **Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
 
-**Passwords:** ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported.
+**Passwords:** ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported. A password of only spaces is refused with error -209. Folders and empty files are stored without encryption, because they have no data.
 
 <!-- Note: The CreateZipFileMultiThreaded and CreatePasswordProtectedZip methods have been replaced by the more flexible CreateZipFile method with the Options parameter -->
 
@@ -169,7 +170,7 @@ ZIP comment, up to 1000 characters, used when `Options.Comment` is blank.
 Reset()
 ```
 
-Sets `Options.Threads` to 8, `Options.ShowProgress` to TRUE and `Options.Overwrite` to Ask, and clears `BaseFolder` and `Comment`. It applies to the class's own `Options` property, not to an options group you declare yourself.
+Sets `Options.Threads` to 8, `Options.ShowProgress` to TRUE and `Options.Overwrite` to Ask, and clears `BaseFolder`, `Comment` and `ErrorFile`. It applies to the class's own `Options` property, not to an options group you declare yourself.
 
 ### `CompressionMethod`
 
