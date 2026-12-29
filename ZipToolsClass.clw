@@ -407,7 +407,7 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   OMIT('**u**',_USTRING_)
 FullPath                    CSTRING(FILE:MaxFilePath + 1) ! of the zip: the current folder can change while this runs
 PathLength                  LONG,AUTO
-TempPath                 CSTRING(FILE:MaxFilePath + 1) ! written instead of an existing zip; blank if that is not done
+TempPath                    CSTRING(FILE:MaxFilePath + 1) ! written instead of an existing zip; blank if that is not done
   **u**
   COMPILE('**u**',_USTRING_)
 FullPath                    CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 1)

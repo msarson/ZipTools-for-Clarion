@@ -98,6 +98,6 @@ The methods of `ZipToolsClass`, with its own types, also work on the same object
 
 ## Requirements
 
-- Windows 10 or later, or Windows 7 or 8.1 with the update for the Universal C Runtime (`ucrtbase.dll`). Without it, every operation gives error -213
+- Windows 10 or later, or Windows 7 or 8.1 with the update for the Universal C Runtime (`ucrtbase.dll`). Without it, everything that opens a ZIP gives error -213: creating, extracting, testing and listing. `AddZipFolder` and the dialogs do not need it
 - The two DLLs of this library, or a `zlibwapi.dll` with the functions `zipOpen2_64` and `unzOpen2_64`
 - Programs and DLLs that use the library must be compiled with the same version of it

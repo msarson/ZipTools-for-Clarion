@@ -119,6 +119,8 @@
               cz_GetFullPathNameW(LONG lpFileName, ULONG nBufferLength, LONG lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameW')
               cz_GetCurrentDirectoryW(ULONG nBufferLength, LONG lpBuffer),ULONG,PASCAL,RAW,NAME('GetCurrentDirectoryW')
               cz_OutputDebugStringW(LONG lpOutputString),PASCAL,RAW,NAME('OutputDebugStringW')
+              cz_GetSystemDirectory(*CSTRING lpBuffer, ULONG uSize),ULONG,PASCAL,RAW,NAME('GetSystemDirectoryA')
+              cz_CharLowerBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharLowerBuffW')
   **u**
             END
   COMPILE('**u**',_USTRING_)
@@ -239,7 +241,13 @@ ZipApiWrapper.Destruct    PROCEDURE()
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
 Result    LONG
 CoreResult    LONG,AUTO
+  OMIT('**u**',_USTRING_)
 DllName   CSTRING(20)
+  **u**
+  COMPILE('**u**',_USTRING_)
+DllName   CSTRING(FILE:MaxFilePath + 1)
+PathLen   ULONG,AUTO
+  **u**
 
   CODE
   COMPILE('**u**',_USTRING_)
@@ -293,8 +301,13 @@ CheckUtf8 ROUTINE
 
 BindUtf8 ROUTINE
   IF hUcrt = 0
-    DllName = 'ucrtbase.dll'             ! msvcrt.dll does not have _ftelli64
-    hUcrt = cz_LoadLibrary(DllName)
+    ! With its full path: a file with this name in the current folder is never used.
+    ! msvcrt.dll does not have _ftelli64
+    PathLen = cz_GetSystemDirectory(DllName, SIZE(DllName))
+    IF PathLen > 0 AND PathLen < SIZE(DllName) - 13
+      DllName = DllName & '\ucrtbase.dll'
+      hUcrt = cz_LoadLibrary(DllName)
+    END
   END
   CoreResult = CHOOSE(hUcrt <> 0, LEVEL:Benign, LEVEL:Notify)
   IF CoreResult = LEVEL:Benign
@@ -1142,7 +1155,8 @@ WideLen                         ULONG,AUTO
 ! on the Arabic code page it turns both e-acute and e-grave into E, which would
 ! make two different files look the same.
 !
-! The length never changes. Bytes that are not a valid character stay as they are.
+! The length never changes, but while names are UTF-8 a few letters make the text shorter:
+! see cz_Utf8UpperCase. Bytes that are not a valid character stay as they are.
 !--------------------------------------------------------------------
 ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
 Wide                        STRING(4),AUTO                          ! One character in UTF-16
@@ -1447,13 +1461,17 @@ i               LONG,AUTO
   END
   RETURN CharLen
 
-! Part of UpperCase. The few letters whose capital has another length in UTF-8 stay as they are
+! Part of UpperCase. In UTF-8 a few letters have 2 bytes and their capital 3, or the other
+! way round. Both become the one of 2 bytes, so the text can get shorter, but never longer:
+! use the result only to compare it with another one, not for positions in the name itself
 cz_Utf8UpperCase PROCEDURE(*CSTRING AnyName)
 Wide            STRING(4),AUTO                   ! One character in UTF-16
 Capital         STRING(4),AUTO
 NameLen         LONG,AUTO
 CharLen         LONG,AUTO
+CapitalLen      LONG,AUTO
 WideLen         LONG,AUTO
+j               LONG,AUTO
 i               LONG(1)
   CODE
   NameLen = LEN(AnyName)
@@ -1467,8 +1485,23 @@ i               LONG(1)
       WideLen = cz_MultiByteToWideChar(CZ_CP_UTF8, 8, ADDRESS(AnyName) + i - 1, CharLen, ADDRESS(Wide), 2)
       IF WideLen > 0
         cz_CharUpperBuff(ADDRESS(Wide), WideLen)
-        IF cz_WideCharToMultiByte(CZ_CP_UTF8, 0, ADDRESS(Wide), WideLen, ADDRESS(Capital), SIZE(Capital), CZ_NULL, CZ_NULL) = CharLen
-          AnyName[i : i+CharLen-1] = Capital[1 : CharLen]
+        CapitalLen = cz_WideCharToMultiByte(CZ_CP_UTF8, 0, ADDRESS(Wide), WideLen, ADDRESS(Capital), SIZE(Capital), CZ_NULL, CZ_NULL)
+        IF CharLen = 3 AND CapitalLen = 3 AND VAL(Capital[1]) = 0E2h AND VAL(Capital[2]) = 0B1h
+          ! U+2C40 to U+2C7F, where the capitals of 3 bytes are whose small letter has 2
+          cz_CharLowerBuff(ADDRESS(Wide), WideLen)
+          IF cz_WideCharToMultiByte(CZ_CP_UTF8, 0, ADDRESS(Wide), WideLen, CZ_NULL, 0, CZ_NULL, CZ_NULL) = 2
+            CapitalLen = cz_WideCharToMultiByte(CZ_CP_UTF8, 0, ADDRESS(Wide), WideLen, ADDRESS(Capital), SIZE(Capital), CZ_NULL, CZ_NULL)
+          END
+        END
+        IF CapitalLen > 0 AND CapitalLen <= CharLen
+          AnyName[i : i+CapitalLen-1] = Capital[1 : CapitalLen]
+          IF CapitalLen < CharLen
+            LOOP j = i + CharLen TO NameLen + 1  ! With the null at the end
+              AnyName[j - CharLen + CapitalLen] = AnyName[j]
+            END
+            NameLen -= CharLen - CapitalLen
+            CharLen = CapitalLen
+          END
         END
       END
     END

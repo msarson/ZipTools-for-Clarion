@@ -44,7 +44,8 @@ reserved          ULONG       ! Reserved for future use
 ! Data Structures
 !*************************************************************************
 ! Size of a field with a file name or path. Clarion 12 with USTRING has room for a UTF-8
-! name of the longest path there: ZipToolsWClass needs that. ZipToolsClass has the same limits in both
+! name of the longest path there: ZipToolsWClass needs that. ZipToolsClass has the same limits in both.
+! Variables have FILE:MaxFilePath * (1 + 2 * Utf8Names) instead, so Utf8Names must be exactly 0 or 1
   OMIT('**u**',_USTRING_)
 CZ_NAME_SIZE         EQUATE(FILE:MaxFilePath + 1)
   **u**
@@ -80,14 +81,14 @@ EndSize       LONG       ! Its size, with the comment
 
 ZipOptionsType  GROUP,TYPE
 ZipName       CSTRING(CZ_NAME_SIZE)
-Threads      LONG       ! 1 to 8; 0 means 1
+Threads       LONG       ! 1 to 8; 0 means 1
 Password      CSTRING(256)
 Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
 ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
 Comment       CSTRING(512)
              END
 
-UnzipOptionsType  GROUP,TYPE
+UnzipOptionsType GROUP,TYPE
 ZipName        CSTRING(CZ_NAME_SIZE)        ! input zip
 OutputFolder   CSTRING(CZ_NAME_SIZE)        ! destination folder
 Threads        LONG                         ! Not used: extraction uses one thread

@@ -28,6 +28,10 @@ UZ_ERROR_OLD_FILE_MOVED    EQUATE(1177) ! ReplaceFile: failed, old file has the 
 UZ_SCOPE_NAME              EQUATE(0)    ! The file name, in any folder
 UZ_SCOPE_PATH              EQUATE(1)    ! The whole path
 UZ_SCOPE_TOP               EQUATE(2)    ! The file name, only of files that are not in a folder
+  COMPILE('**u**',_USTRING_)
+
+UZ_SHOWN_NAME              EQUATE(20000) ! Bytes shown of a name that is too long in UTF-8: a byte can become 3
+  **u**
 
 !====================================================================
 
@@ -45,7 +49,8 @@ i                 LONG,AUTO
   RETURN NameLen
 
 ! Cuts a name in a field of a record or class: without UTF-8 to the size that such a field has in Clarion 10.
-! In UTF-8 only a last character that did not fit is removed
+! In UTF-8 only a name that fills its field is cut: it loses its last character if that has more than one byte,
+! also when that character is complete
 uz_CutName PROCEDURE(*CSTRING AnyName, BYTE Utf8Names)
 i                 LONG,AUTO
   CODE
@@ -164,7 +169,12 @@ AddPattern ROUTINE
   Patterns.Pattern = Patterns.Original
   SELF.UseSlashes(Patterns.Pattern)
   SELF.ZipApi.UpperCase(Patterns.Pattern)
+  OMIT('**u**',_USTRING_)
   IsFolder = CHOOSE(Patterns.Pattern[PartLen] = '/', TRUE, FALSE)
+  **u**
+  COMPILE('**u**',_USTRING_)
+  IsFolder = CHOOSE(Patterns.Pattern[LEN(Patterns.Pattern)] = '/', TRUE, FALSE)   ! UpperCase can make it shorter than PartLen
+  **u**
   IF IsFolder THEN Patterns.Pattern = Patterns.Pattern & '*'.
   FromTop = FALSE
   LOOP WHILE Patterns.Pattern[1] = '/'
@@ -979,7 +989,14 @@ Result            LONG,AUTO
   IF NOT SELF.ZipApi.ConvertName(CodePage, CZ_CP_ACP, StoredName, EntryName) THEN RETURN CZ_ZIP_ERR_NAME.
   **u**
   COMPILE('**u**',_USTRING_)
-  IF NOT SELF.ZipApi.ConvertName(CodePage, CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_CP_UTF8, CZ_CP_ACP), StoredName, EntryName) THEN RETURN CZ_ZIP_ERR_NAME.
+  IF NOT SELF.ZipApi.ConvertName(CodePage, CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_CP_UTF8, CZ_CP_ACP), StoredName, EntryName)
+    IF SELF.ZipApi.Utf8Names AND EntryName = '' AND LEN(StoredName) > UZ_SHOWN_NAME
+      ! In UTF-8 the name does not fit. Its start is enough to show, and is still too long to be used
+      StoredName[UZ_SHOWN_NAME + 1] = '<0>'
+      Result = SELF.ZipApi.ConvertName(CodePage, CZ_CP_UTF8, StoredName, EntryName)
+    END
+    RETURN CZ_ZIP_ERR_NAME
+  END
   **u**
   ! A different length means the name contains a null character
   IF LEN(StoredName) <> FileInfo.size_filename

@@ -291,6 +291,8 @@ UpperPrefix  CSTRING(FILE:MaxFilePath+2)
   COMPILE('**u**',_USTRING_)
 UpperStart   CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
 UpperPrefix  CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+Slashes      LONG
+i            LONG,AUTO
   **u**
   CODE
   ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
@@ -308,6 +310,28 @@ UpperPrefix  CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
     IF Prefix <> '' THEN Prefix = SELF.EnsureTrailingSlash(SELF.ResolvePath(Prefix, TRUE)).
   END
   IF Prefix = '' THEN RETURN FALSE.
+
+  COMPILE('**u**',_USTRING_)
+  IF SELF.ZipApi.Utf8Names
+    ! In UTF-8 a letter and its capital can have a different length, so the start of FullName
+    ! is found by its number of backslashes. Prefix gets its text: callers use the length
+    LOOP i = 1 TO LEN(Prefix)
+      IF Prefix[i] = '\' THEN Slashes += 1.
+    END
+    LOOP i = 1 TO LEN(FullName)
+      IF FullName[i] = '\' THEN Slashes -= 1.
+      IF Slashes = 0 THEN BREAK.
+    END
+    IF Slashes > 0 THEN RETURN FALSE.
+    UpperStart = FullName[1 : i]
+    UpperPrefix = Prefix
+    SELF.ZipApi.UpperCase(UpperStart)
+    SELF.ZipApi.UpperCase(UpperPrefix)
+    IF UpperStart <> UpperPrefix THEN RETURN FALSE.
+    Prefix = FullName[1 : i]
+    RETURN TRUE
+  END
+  **u**
 
   ! Windows paths ignore case; the entry keeps the case of the file name
   UpperStart = SUB(FullName, 1, LEN(Prefix))
