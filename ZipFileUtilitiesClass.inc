@@ -15,6 +15,7 @@ GetFileExtension   PROCEDURE(STRING FileName),STRING
 PathOnly        PROCEDURE(<STRING fPath>),STRING
 SelectFiles    PROCEDURE(*ZipQueueType FileQueue),BOOL,VIRTUAL
 AddSelectedFiles    PROCEDURE(*CSTRING Found, *ZipQueueType FileQueue)
+AddZipFolder    PROCEDURE(*CSTRING FolderPath, *ZipQueueType FileQueue, BYTE IncludeBaseFolder, *CSTRING BaseFolder)
 SelectZipFolder   PROCEDURE(*ZipQueueType FileQueue, BYTE IncludeBaseFolder=TRUE, *CSTRING BaseFolder),BOOL,VIRTUAL
 SelectFolder    PROCEDURE(String Title, String FileTypeSelection),STRING,VIRTUAL
 SelectFile     PROCEDURE(String Title, String FileTypeSelection),STRING,VIRTUAL

@@ -110,20 +110,47 @@ CurrentPath                     CSTRING(File:MaxFilePath + 1)  ! To store curren
   ! Use directory dialog for folder selection
   IF FolderPath
     FolderSelected = TRUE
-    
-    ! Recursively scan the folder and add all files to the queue
-    ! Only pass the FolderPath parameter when we want to exclude the base folder
-    IF IncludeBaseFolder
-      Self.ScanFolderRecursively(FolderPath, FileQueue,,BaseFolder)
-    ELSE
-      Self.ScanFolderRecursively(FolderPath, FileQueue, FolderPath, BaseFolder)
-    END
+    Self.AddZipFolder(FolderPath, FileQueue, IncludeBaseFolder, BaseFolder)
   ELSE
     FolderSelected = FALSE
   END
-  
+
   ! Restore original path
   RETURN FolderSelected
+
+!--------------------------------------------------------------------
+! AddZipFolder - Adds a folder and everything under it to the queue
+!
+! Parameters:
+!   FolderPath - Folder to add (a trailing backslash is added if missing)
+!   FileQueue - Queue to add to
+!   IncludeBaseFolder - TRUE to keep the folder's own name in entry names
+!   BaseFolder - Returns the path to strip from queue names to make entry names
+!
+! A drive root has no name of its own, so IncludeBaseFolder has no effect on it
+!--------------------------------------------------------------------
+ZipFileUtilitiesClass.AddZipFolder   PROCEDURE(*CSTRING FolderPath, *ZipQueueType FileQueue, BYTE IncludeBaseFolder, *CSTRING BaseFolder)
+BasePath                        CSTRING(File:MaxFilePath + 1)
+Pos                             LONG,AUTO
+
+  CODE
+  IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
+    FolderPath = CLIP(FolderPath) & '\'
+  END
+  BasePath = FolderPath
+
+  IF IncludeBaseFolder
+    ! The base path is the parent: cut back to the backslash before the last one
+    LOOP Pos = LEN(CLIP(FolderPath)) - 1 TO 1 BY -1
+      IF FolderPath[Pos] = '\'
+        BasePath = FolderPath[1 : Pos]
+        BREAK
+      END
+    END
+  END
+
+  ! When BasePath equals FolderPath the folder itself is not added to the queue
+  Self.ScanFolderRecursively(FolderPath, FileQueue, BasePath, BaseFolder)
 
 ZipFileUtilitiesClass.SelectFolder PROCEDURE(String Title, String FileTypeSelection)
 FolderPath                      CSTRING(File:MaxFilePath + 1)
