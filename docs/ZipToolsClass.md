@@ -40,7 +40,7 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
   - Where a temporary file is not possible, the old ZIP is written directly, and is lost if something goes wrong. See [When it cannot be cancelled](#when-it-cannot-be-cancelled).
 - With `CZ_ZIP_OVERWRITE_APPEND` the existing ZIP is changed in place. A name that is already in the ZIP is added a second time.
 
-**Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
+**Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. In Clarion 12 versions with `USTRING`, [ZipToolsWClass](ZipToolsWClass.md) has no such limit. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
 
 **Passwords:** ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported. A password of only spaces is refused with error -209. Folders and empty files are stored without encryption, because they have no data.
 

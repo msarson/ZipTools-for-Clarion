@@ -2,6 +2,18 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
+## [Unreleased]
+
+### ⚠️ Breaking Changes ⚠️
+- Only in Clarion 12 versions with `USTRING`: the fields for file names in `ZipQueueType`, `ZipOptionsType`, `UnzipOptionsType` and the classes are larger, 781 bytes instead of 261. **Compile all programs and DLLs that use the library again, together.** The limits of `ZipToolsClass` stay the same, and code that uses these fields compiles unchanged. A queue record needs more memory. Other Clarion versions are not affected (#43)
+- Also only there, a class derived from `ZipApiWrapper` may need another name for a member `Utf8Names` (#43)
+
+### Added
+- `ZipToolsWClass`, for Clarion 12 versions with `USTRING`: the same as `ZipToolsClass`, for files, folders and ZIPs with any name that Windows allows, whatever the language setting of the PC. The types are `ZipQueueWType`, `ZipOptionsWType` and `UnzipOptionsWType`. It can be chosen in the template. On Windows 7 and 8.1 it needs the update with the Universal C Runtime. See [ZipToolsWClass](docs/ZipToolsWClass.md) (#43)
+
+### Fixed
+- In Clarion 12, a file name without its folder lost a non-breaking space at its end (#43)
+
 ## [1.6.0] - 2026-12-29
 
 ### ⚠️ Breaking Changes ⚠️
