@@ -54,8 +54,8 @@ compressed_size         ULONG                          ! Compressed size
 uncompressed_size       ULONG                          ! Uncompressed size
 ZipFileDate             LONG                           ! File date
 ZipFileTime             LONG                           ! File time
-IsFolder               BYTE                           ! 1 if folder, 0 if file
-BaseFolder              CSTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipFileName; blank = use ZipToolsClass.BaseFolder
+IsFolder               BYTE                           ! 1 = folder, anything else = file
+BaseFolder              CSTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipFileName; blank, or the file is not in it = use ZipToolsClass.BaseFolder
                     END
 
 ZipOptionsType  GROUP,TYPE

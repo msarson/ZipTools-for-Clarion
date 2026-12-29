@@ -169,9 +169,10 @@ ZipToolsClass.Reset    PROCEDURE()
  SELF.Options.ShowProgress = TRUE    ! Show progress window by default
  SELF.Options.Overwrite = CZ_ZIP_OVERWRITE_ASK  ! Ask before overwriting
  
- ! Clear base folder and comment
+ ! Clear base folder, comment and the file of the last error
  SELF.BaseFolder = ''
  SELF.Comment = ''
+ SELF.ErrorFile = ''
 
 !--------------------------------------------------------------------
 ! ExtractZipFile - Extracts all files from a ZIP file to a folder
@@ -284,12 +285,17 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
   ! Clear any error left over from a previous operation so GetErrorCode()
   ! reflects only this run.
   Self.Errors.SetError('CreateZipFile: Start', CZ_Z_OK)
+  Self.ErrorFile = ''
   IF Self.ZipApi.LoadLibs() <> LEVEL:Benign          ! before anything is asked or created
     Self.Errors.SetError('CreateZipFile: DLL not available', CZ_ZIP_ERR_DLL)
     RETURN 1
   END
+  IF LEN(Options.Password) > 0 AND Options.Password = ''
+    ! Clarion sees only spaces as blank, so the files would be stored unencrypted
+    Self.Errors.SetError('CreateZipFile: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
+    RETURN 1
+  END
   Self.Options = Options
-  Self.ErrorFile = ''
   ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
   IF Self.Options.Threads < 1
     ThreadCount = 1
@@ -378,13 +384,22 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
 
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
+    WorkQueue = FileQueue
+    WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
+    ! The base folder is decided here, for this check and for the worker. A record's own
+    ! base folder does not count if it is not the file's: then it was left from another file
+    IF WorkQueue.BaseFolder = '' OR |
+       NOT Self.StringUtils.IsInFolder(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
+      WorkQueue.BaseFolder = Self.BaseFolder
+    END
     CLEAR(Names)
-    ! Compared without case, because Windows cannot extract both a.txt and A.TXT
-    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(FileQueue.ZipFileName, |
-      CHOOSE(FileQueue.BaseFolder = '', Self.BaseFolder, FileQueue.BaseFolder), FileQueue.IsFolder))
+    ! Compared without case, because Windows cannot extract both a.txt and A.TXT. The first
+    ! record with a name claims it, even if its file then cannot be opened
+    Names.EntryName = Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
+    Self.ZipApi.UpperCase(Names.EntryName)
     GET(Names, Names.EntryName)
     IF NOT ERRORCODE()
-      IF FileQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
+      IF WorkQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
         Self.Trace('CreateZipFile: name already used in this zip, not added: ' & FileQueue.ZipFileName)
         DuplicateCount += 1
         IF DuplicateCount = 1 THEN DuplicateFile = FileQueue.ZipFileName.
@@ -392,11 +407,10 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
       CYCLE
     END
     ADD(Names, Names.EntryName)
-    WorkQueue = FileQueue
     ADD(WorkQueue)
-    IF FileQueue.IsFolder = 0
+    IF WorkQueue.IsFolder = 0
       FileCount += 1
-      TotalFileSize += FileQueue.uncompressed_size
+      TotalFileSize += WorkQueue.uncompressed_size
     END
   END
   FREE(Names)
@@ -800,6 +814,7 @@ FileExt                CSTRING(10)  ! For storing file extension
     IF ThreadContext.FileQueue.IsFolder = 1
       Result = 0                                   ! nothing to read: only a name ending in "/" is written
       UseStoreMethod = TRUE
+      ThreadContext.Writer.CompressionLevel = CZ_Z_DEFAULT_LEVEL     ! not the level of the previous file
       FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_FILE_READ_ATTRIBUTES, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, CZ_FILE_FLAG_BACKUP_SEMANTICS, 0)
       IF FileHandle <> CZ_INVALID_HANDLE_VALUE
         DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
@@ -821,7 +836,7 @@ FileExt                CSTRING(10)  ! For storing file extension
         ELSE
           DO ChooseCompression
           IF ThreadContext.CompBuf &= NULL           ! one buffer, used for every file of this worker
-            ThreadContext.CompBuf &= NEW STRING(4194304)
+            ThreadContext.CompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE)
             IF ThreadContext.CompBuf &= NULL
               Result = CZ_ZIP_ERR_ALLOC
             ELSE
@@ -857,10 +872,9 @@ FileExt                CSTRING(10)  ! For storing file extension
    zip_fileinfo.internal_fa      = 0
    zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)
 
-   ! Relative path
+   ! Relative path. CreateZipFile has put the base folder to use in the record
    RelativePath = ThreadContext.StringUtils.GetEntryName(ThreadContext.FileQueue.ZipFileName, |
-     CHOOSE(ThreadContext.FileQueue.BaseFolder = '', ThreadContext.BaseFolder, ThreadContext.FileQueue.BaseFolder), |
-     ThreadContext.FileQueue.IsFolder)
+     ThreadContext.FileQueue.BaseFolder, ThreadContext.FileQueue.IsFolder)
    IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
 
    ! The zip is locked inside AddFileToZip
