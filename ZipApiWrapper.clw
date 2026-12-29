@@ -56,6 +56,11 @@
               cz_GetLastError(),ULONG,PASCAL,RAW,NAME('GetLastError')
               cz_CreateDirectory(LONG lpPathName, LONG lpSecurityAttributes),BOOL,PASCAL,RAW,NAME('CreateDirectoryA')
               cz_DeleteFile(*CSTRING lpFileName),BOOL,PROC,PASCAL,RAW,NAME('DeleteFileA')
+              cz_DosDateTimeToFileTime(USHORT wFatDate, USHORT wFatTime, LONG lpFileTime),BOOL,PASCAL,RAW,NAME('DosDateTimeToFileTime')
+              cz_FileTimeToSystemTime(LONG lpFileTime, LONG lpSystemTime),BOOL,PASCAL,RAW,NAME('FileTimeToSystemTime')
+              cz_TzSpecificLocalTimeToSystemTime(LONG lpTimeZone, LONG lpLocalTime, LONG lpUniversalTime),BOOL,PASCAL,RAW,NAME('TzSpecificLocalTimeToSystemTime')
+              cz_SystemTimeToFileTime(LONG lpSystemTime, LONG lpFileTime),BOOL,PASCAL,RAW,NAME('SystemTimeToFileTime')
+              cz_SetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('SetFileTime')
               cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
@@ -528,6 +533,20 @@ ZipApiWrapper.CreateDirectory PROCEDURE(*CSTRING lpPathName)
 ZipApiWrapper.DeleteFile  PROCEDURE(*CSTRING lpFileName)
   CODE
   RETURN cz_DeleteFile(lpFileName)
+
+! Sets the modified date of an open file from a ZIP (DOS) date and time, which
+! is local time. The summer time rule of that date is used, not today's.
+! Returns FALSE, and changes nothing, if the date is not valid.
+ZipApiWrapper.SetFileDosTime  PROCEDURE(LONG hFile, ULONG DosDateTime)
+FileTime                        STRING(8)       ! FILETIME
+LocalTime                       STRING(16)      ! SYSTEMTIME
+UtcTime                         STRING(16)      ! SYSTEMTIME
+  CODE
+  IF cz_DosDateTimeToFileTime(BAND(BSHIFT(DosDateTime, -16), 0FFFFh), BAND(DosDateTime, 0FFFFh), ADDRESS(FileTime)) = 0 THEN RETURN FALSE.
+  IF cz_FileTimeToSystemTime(ADDRESS(FileTime), ADDRESS(LocalTime)) = 0 THEN RETURN FALSE.
+  IF cz_TzSpecificLocalTimeToSystemTime(CZ_NULL, ADDRESS(LocalTime), ADDRESS(UtcTime)) = 0 THEN RETURN FALSE.
+  IF cz_SystemTimeToFileTime(ADDRESS(UtcTime), ADDRESS(FileTime)) = 0 THEN RETURN FALSE.
+  RETURN cz_SetFileTime(hFile, CZ_NULL, CZ_NULL, ADDRESS(FileTime))
 
 ! Returns the file attributes, or -1 if the file does not exist
 ZipApiWrapper.GetFileAttributes   PROCEDURE(*CSTRING lpFileName)

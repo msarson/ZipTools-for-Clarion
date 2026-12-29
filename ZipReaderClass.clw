@@ -230,6 +230,9 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                     END
                     TotalWritten += BytesWritten
                   END
+                  IF FileComplete AND NOT SELF.ZipApi.SetFileDosTime(FileHandle, FileInfo.dosDate)
+                    Self.Trace('ExtractZipFile: No valid date stored for [' & CLIP(FileName) & ']')
+                  END
                   IF NOT SELF.ZipApi.CloseFile(FileHandle)
                     Self.Errors.SetError('ExtractZipFile: Failed to close output file [' & CLIP(TempPath) & ']', CZ_ZIP_ERR_FILE_WRITE)
                     FileComplete = FALSE
