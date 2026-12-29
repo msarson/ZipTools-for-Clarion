@@ -300,8 +300,9 @@ FileHandle                  LONG
 td                          &ZipWorkerClass
 Workers                     QUEUE                    ! this call's workers; never shared with another call
 Ref                           &ZipWorkerClass
+ThreadNo                      LONG
                             END
-WorkQueue                   QUEUE(ZipQueueType)      ! the records to store
+WorkQueue                  QUEUE(ZipQueueType)      ! the records to store
                             END
 Names                       QUEUE                    ! entry names already used in this call
 EntryName                     CSTRING(FILE:MaxFilePath + 2)
@@ -572,9 +573,10 @@ RunWorkers ROUTINE
         IF NOT td.FileQueue &= NULL THEN AssignedCount += RECORDS(td.FileQueue).
         CLEAR(Workers)
         Workers.Ref &= td
+        Workers.ThreadNo = START(ProcessFilesThread, 32000, ADDRESS(td), i)
         ADD(Workers)
 
-        IF START(ProcessFilesThread, 32000, ADDRESS(td), i) = 0
+        IF Workers.ThreadNo = 0
           ! No thread will ever report for this worker, so report for it
           Self.Trace('Failed to start thread ' & i) 
           td.ErrorCount += 1
@@ -602,7 +604,15 @@ RunWorkers ROUTINE
 
   ! Never go on while a worker thread is running: it uses the zip handle, the
   ! mutex and its worker object. Normally this is over at once, but ACCEPT can
-  ! also end early, for example when the application is closing.
+  ! also end early, for example when the application is closing. Then a thread that
+  ! was just started has to be resumed: normally it only begins to run in ACCEPT.
+  IF NOT AllFinished
+    LOOP i = 1 TO RECORDS(Workers)
+      GET(Workers, i)
+      td &= Workers.Ref
+      IF NOT td.Finished THEN RESUME(Workers.ThreadNo).
+    END
+  END
   LOOP i = 1 TO RECORDS(Workers)
     GET(Workers, i)
     td &= Workers.Ref
