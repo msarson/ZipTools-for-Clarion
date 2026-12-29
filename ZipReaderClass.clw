@@ -80,7 +80,8 @@ ReturnValue       LONG
 Working           BYTE(FALSE)         ! Entries are being extracted, a part on each timer event
 EntryOpen         BYTE(FALSE)         ! Halfway an entry: the temporary file is open too
 ButtonShown       BYTE
-SliceStart        LONG
+ProgramCloses     BYTE(FALSE)
+SliceStart       LONG
 Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(1)
                     PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                     BUTTON('Cancel'),AT(79,58,60,16),USE(?CancelButton),KEY(27),SKIP
@@ -188,7 +189,12 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
         END
       END
 
+    OF EVENT:CloseDown
+      ProgramCloses = TRUE
+
     OF EVENT:CloseWindow
+      ! Esc also closes a window if there is no Cancel button. That must not stop the extraction
+      IF Working AND NOT ProgramCloses THEN CYCLE.
       Self.Trace('ExtractZipFile: Closing window event received')
       BREAK
     END

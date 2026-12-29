@@ -331,6 +331,7 @@ TempPath                    CSTRING(FILE:MaxFilePath + 1) ! written instead of a
 OldHandle                   LONG(CZ_INVALID_HANDLE_VALUE) ! the existing zip, kept open until it is replaced
 CanCancel                   BYTE(TRUE)
 ButtonShown                 BYTE
+ProgramCloses               BYTE(FALSE)
 Cancelled                   BYTE                     ! work was left undone because of a cancel
 StartStopped                BYTE                     ! cancelled before every worker was started
 AssignedCount               LONG                     ! records given to the workers
@@ -405,6 +406,7 @@ CloseFailed                 BYTE
     END
     IF AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
       FirstPos = SELF.Writer.FindDirectory(FileToZip)
+      IF FirstPos < 0 THEN CanCancel = FALSE.        ! an entry that is cut short could not be taken out again
     ELSE
       DO PrepareReplace
     END
@@ -534,6 +536,11 @@ RunWorkers ROUTINE
     CASE EVENT()
     OF EVENT:Accepted
       IF FIELD() = ?CancelButton AND ButtonShown THEN SELF.Cancel().
+    OF EVENT:CloseDown
+      ProgramCloses = TRUE
+    OF EVENT:CloseWindow
+      ! Esc also closes a window if there is no Cancel button. The window stays until the zip is ready
+      IF NOT ProgramCloses THEN CYCLE.
     OF EVENT:OpenWindow
       ! Initialize progress bar once window is visible
       IF Options.ShowProgress
