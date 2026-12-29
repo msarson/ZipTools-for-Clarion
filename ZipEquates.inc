@@ -78,6 +78,9 @@ CZ_CREATE_ALWAYS            EQUATE(2h)          ! Always create new, overwrite e
 CZ_OPEN_EXISTING            EQUATE(3h)          ! Open only if file exists
 CZ_FILE_ATTRIBUTE_NORMAL     EQUATE(80h)        ! 0x00000080
 CZ_FILE_ATTRIBUTE_DIRECTORY  EQUATE(10h)        ! 0x00000010
+CZ_FILE_READ_ATTRIBUTES      EQUATE(80h)        ! Access right: read dates and attributes only
+CZ_FILE_SHARE_ALL            EQUATE(7h)         ! Share for reading, writing and deleting
+CZ_FILE_FLAG_BACKUP_SEMANTICS EQUATE(2000000h)  ! Needed to open a folder
 
 !*************************************************************************
 ! ZipFileManager Error Codes

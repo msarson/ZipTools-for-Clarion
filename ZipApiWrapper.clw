@@ -62,6 +62,8 @@
               cz_TzSpecificLocalTimeToSystemTime(LONG lpTimeZone, LONG lpLocalTime, LONG lpUniversalTime),BOOL,PASCAL,RAW,NAME('TzSpecificLocalTimeToSystemTime')
               cz_SystemTimeToFileTime(LONG lpSystemTime, LONG lpFileTime),BOOL,PASCAL,RAW,NAME('SystemTimeToFileTime')
               cz_SetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('SetFileTime')
+              cz_GetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
+              cz_SystemTimeToTzSpecificLocalTime(LONG lpTimeZone, LONG lpUniversalTime, LONG lpLocalTime),BOOL,PASCAL,RAW,NAME('SystemTimeToTzSpecificLocalTime')
               cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')
               cz_MoveFileEx(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL,PASCAL,RAW,NAME('MoveFileExA')
@@ -587,6 +589,31 @@ UtcTime                         STRING(16)      ! SYSTEMTIME
   IF cz_TzSpecificLocalTimeToSystemTime(CZ_NULL, ADDRESS(LocalTime), ADDRESS(UtcTime)) = 0 THEN RETURN FALSE.
   IF cz_SystemTimeToFileTime(ADDRESS(UtcTime), ADDRESS(FileTime)) = 0 THEN RETURN FALSE.
   RETURN cz_SetFileTime(hFile, CZ_NULL, CZ_NULL, ADDRESS(FileTime))
+
+! Returns the modified date and time of an open file or folder as ZIP (DOS) local
+! time. The summer time rule of that date is used, not today's. ZIP dates run from
+! 1980 to 2107: an earlier or later date gives the nearest one. Returns 0 on failure.
+ZipApiWrapper.GetFileDosTime  PROCEDURE(LONG hFile)
+FileTime                        STRING(8)       ! FILETIME
+UtcTime                         STRING(16)      ! SYSTEMTIME
+LocalTime                       GROUP           ! SYSTEMTIME
+wYear                             USHORT
+wMonth                            USHORT
+wDayOfWeek                        USHORT
+wDay                              USHORT
+wHour                             USHORT
+wMinute                           USHORT
+wSecond                           USHORT
+wMilliseconds                     USHORT
+                                END
+  CODE
+  IF cz_GetFileTime(hFile, CZ_NULL, CZ_NULL, ADDRESS(FileTime)) = 0 THEN RETURN 0.
+  IF cz_FileTimeToSystemTime(ADDRESS(FileTime), ADDRESS(UtcTime)) = 0 THEN RETURN 0.
+  IF cz_SystemTimeToTzSpecificLocalTime(CZ_NULL, ADDRESS(UtcTime), ADDRESS(LocalTime)) = 0 THEN RETURN 0.
+  IF LocalTime.wYear < 1980 THEN RETURN 00210000h.        ! 1 January 1980, 00:00:00
+  IF LocalTime.wYear > 2107 THEN RETURN 0FF9FBF7Dh.       ! 31 December 2107, 23:59:58
+  RETURN BSHIFT(LocalTime.wYear - 1980, 25) + BSHIFT(LocalTime.wMonth, 21) + BSHIFT(LocalTime.wDay, 16) + |
+         BSHIFT(LocalTime.wHour, 11) + BSHIFT(LocalTime.wMinute, 5) + BSHIFT(LocalTime.wSecond, -1)
 
 ! Returns the file attributes, or -1 if the file does not exist
 ZipApiWrapper.GetFileAttributes   PROCEDURE(*CSTRING lpFileName)

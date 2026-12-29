@@ -737,6 +737,7 @@ UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
 FileHandle              LONG
 FileSize                ULONG
+DosTime                 ULONG                        ! modified time of the file, in ZIP format
 FileSizeHigh            ULONG
 czFileName              CSTRING(FILE:MaxFilePath+1)
 Err                     LONG
@@ -784,6 +785,7 @@ FileExt                CSTRING(10)  ! For storing file extension
     UncSize = 0
     CompSize = 0
     Crc = 0
+    DosTime = 0
 
     ThreadContext.Trace('CreateZipFile: Processing file ' & ThreadContext.FileQueue.ZipFileName)
 
@@ -792,13 +794,19 @@ FileExt                CSTRING(10)  ! For storing file extension
     IF ThreadContext.FileQueue.IsFolder = 1
       Result = 0                                   ! nothing to read: only a name ending in "/" is written
       UseStoreMethod = TRUE
-      FileHandle = CZ_INVALID_HANDLE_VALUE
+      FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_FILE_READ_ATTRIBUTES, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, CZ_FILE_FLAG_BACKUP_SEMANTICS, 0)
+      IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+        DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
+        ThreadContext.ZipApi.CloseFile(FileHandle)
+        FileHandle = CZ_INVALID_HANDLE_VALUE
+      END
     ELSE
       ! Open the file just to get size
       FileHandle = ThreadContext.ZipApi.CreateFile(czFileName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
       IF FileHandle = CZ_INVALID_HANDLE_VALUE THEN Result = CZ_ZIP_ERR_FILE_OPEN.
     END
     IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+      DosTime = ThreadContext.ZipApi.GetFileDosTime(FileHandle)
       FileSize = ThreadContext.ZipApi.GetFileSize(FileHandle)
       IF FileSize = 4294967295
         Err = ThreadContext.ZipApi.GetLastError()      ! before CloseFile can change it
@@ -847,7 +855,9 @@ FileExt                CSTRING(10)  ! For storing file extension
    zip_fileinfo.tmz_date.tm_mday = DAY(ThreadContext.FileQueue.ZipFileDate)
    zip_fileinfo.tmz_date.tm_mon  = MONTH(ThreadContext.FileQueue.ZipFileDate) - 1
    zip_fileinfo.tmz_date.tm_year = YEAR(ThreadContext.FileQueue.ZipFileDate) 
-   zip_fileinfo.dosDate          = 0
+   ! The file's own time wins. The queue's time comes from DIRECTORY(), which uses
+   ! today's clock offset; it only counts when dosDate is 0
+   zip_fileinfo.dosDate          = DosTime
    ! zip_fileinfo.flag is not used in this implementation
    zip_fileinfo.internal_fa      = 0
    zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)

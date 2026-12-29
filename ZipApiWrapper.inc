@@ -123,6 +123,7 @@ GetLastError            PROCEDURE(),ULONG
 CreateDirectory         PROCEDURE(*CSTRING lpPathName),BOOL
 DeleteFile              PROCEDURE(*CSTRING lpFileName),BOOL
 SetFileDosTime          PROCEDURE(LONG hFile, ULONG DosDateTime),BOOL
+GetFileDosTime          PROCEDURE(LONG hFile),ULONG
 GetFileAttributes       PROCEDURE(*CSTRING lpFileName),LONG
 ReplaceFile             PROCEDURE(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags),BOOL
 MoveFileEx              PROCEDURE(*CSTRING lpExistingFileName, *CSTRING lpNewFileName, ULONG dwFlags),BOOL
