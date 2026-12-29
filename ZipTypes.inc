@@ -60,7 +60,7 @@ BaseFolder              CSTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipF
 
 ZipOptionsType  GROUP,TYPE
 ZipName       CSTRING(FILE:MaxFilePath+1)
-Threads       LONG
+Threads       LONG       ! 1 to 8; 0 means 1
 Password      CSTRING(256)
 Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
 ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
@@ -70,7 +70,7 @@ Comment       CSTRING(512)
 UnzipOptionsType  GROUP,TYPE
 ZipName        CSTRING(FILE:MaxFilePath+1)  ! input zip
 OutputFolder   CSTRING(FILE:MaxFilePath+1)  ! destination folder
-Threads        LONG                         ! 0=auto, 1=single-thread
+Threads        LONG                         ! Not used: extraction uses one thread
 Password       CSTRING(256)                 ! optional, blank = no password
 Overwrite      BYTE                         ! 0=Ask, 1=Fail if exists, 2=Overwrite silently
 ShowProgress   BYTE                         ! TRUE=show progress window, FALSE=quiet

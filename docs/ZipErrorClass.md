@@ -85,7 +85,11 @@ The `ZipErrorClass` handles the following error codes (defined in ZipEquates.inc
 - `CZ_ZIP_BADZIPFILE` (-103): Bad zip file
 - `CZ_ZIP_INTERNALERROR` (-104): Internal error
 
+The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT` (2), `CZ_Z_STREAM_ERROR` (-2), `CZ_Z_DATA_ERROR` (-3), `CZ_Z_MEM_ERROR` (-4), `CZ_Z_BUF_ERROR` (-5), `CZ_Z_VERSION_ERROR` (-6) and `CZ_ZIP_ERR_ALLOC` (-7).
+
 ### Extended Clarion-zLib Error Codes
+
+Only -206, -209, -210, -212, -213 and -214 have their own message; the others in this list give 'Unknown error'.
 - `CZ_ZIP_ERR_FILE_OPEN2` (-201): Error opening file
 - `CZ_ZIP_ERR_FILE_READ2` (-202): Error reading file
 - `CZ_ZIP_ERR_FILE_WRITE2` (-203): Error writing file
@@ -95,8 +99,11 @@ The `ZipErrorClass` handles the following error codes (defined in ZipEquates.inc
 - `CZ_ZIP_ERR_CREATE2` (-207): Error creating zip
 - `CZ_ZIP_ERR_ADD_FILE2` (-208): Error adding file to zip
 - `CZ_ZIP_ERR_INVALID_PARAMETER` (-209): Invalid parameter
-- `CZ_ZIP_ERR_FILE_EXISTS2` (-210): File exists and user chose not to overwrite
+- `CZ_ZIP_ERR_FILE_EXISTS2` (-210): File exists and the user cancelled
 - `CZ_ZIP_ERR_INTERNAL` (-211): Internal error in compression process
+- `CZ_ZIP_ERR_TOO_LARGE` (-212): Size does not fit in the return value
+- `CZ_ZIP_ERR_DLL` (-213): `zlibwapi.dll` cannot be used, or a function is in neither zlib DLL
+- `CZ_ZIP_ERR_NAME` (-214): File name cannot be converted between code pages, or is too long
 
 ### ZipFileManager Error Codes
 - `CZ_ZIP_ERR_CREATE` (-1001): Failed to create ZIP
@@ -106,6 +113,14 @@ The `ZipErrorClass` handles the following error codes (defined in ZipEquates.inc
 - `CZ_ZIP_ERR_FILE_CLOSE` (-1005): Failed to close file
 - `CZ_ZIP_ERR_FILE_READ` (-1006): Failed to read file
 - `CZ_ZIP_ERR_FILE_WRITE` (-1007): Failed to write file
+- `CZ_ZIP_ERR_DUPLICATE` (-1008): Two files would have the same name in the ZIP; only the first was added
+- `CZ_ZIP_ERR_FILE_TOO_LARGE` (-1009): File of about 4 GB or more, and `zlibwapi.dll` is too old for it
+- `CZ_ZIP_ERR_INCOMPLETE` (-1010): A file failed halfway; its entry in the ZIP is not complete
+
+### Legacy Codes
+- `CZ_InputFileError` (1001), `CZ_OutputFileError` (1002), `CZ_OutOfMemoryError` (1003)
+
+Messages end with the code, for example `Error reading file (Code: -1006)`.
 
 ## Debug Logging
 
@@ -122,13 +137,14 @@ Debug messages include:
 
 ```clarion
 MyZip ZipToolsClass
+FileQueue ZipQueueType
 Result LONG
 
-! Create a ZIP file
+! Create a ZIP file (FileQueue and MyZip.Options filled in first)
 Result = MyZip.CreateZipFile(FileQueue, MyZip.Options)
 IF Result <> 0
-  ! An error occurred, get the error message
-  MESSAGE('Error creating ZIP file: ' & MyZip.GetErrorMessage())
+  ! Result is the number of errors; the error object holds the code
+  MESSAGE('Error creating ZIP file: ' & MyZip.Errors.GetErrorMessage() & ' ' & MyZip.ErrorFile)
 END
 ```
 
@@ -146,7 +162,7 @@ MyErrors.SetError('CreateZipFile', CZ_ZIP_ERR_FILE_OPEN)
 ErrorCode = MyErrors.GetErrorCode()
 ErrorMessage = MyErrors.GetErrorMessage()
 
-! Display the error
+! Display the error (the message already ends with the code)
 MESSAGE('Error ' & ErrorCode & ': ' & ErrorMessage)
 ```
 
@@ -154,6 +170,7 @@ MESSAGE('Error ' & ErrorCode & ': ' & ErrorMessage)
 
 ```clarion
 MyZip ZipToolsClass
+UnzipOpts LIKE(UnzipOptionsType)
 ErrorMessage STRING(260)
 
 ! Perform an operation that might fail

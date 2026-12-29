@@ -10,6 +10,7 @@ ZipStringUtilsClass   CLASS,TYPE,MODULE('ZipStringUtilsClass.CLW'),LINK('ZipStri
 ! Public interface
 Construct               PROCEDURE()
 Destruct                PROCEDURE()
+EndsWith                PROCEDURE(STRING suffix),BYTE
 SetValue                PROCEDURE(STRING s)
 GetValue                PROCEDURE(),STRING
 Append                  PROCEDURE(STRING s)
@@ -20,6 +21,7 @@ NormalizePath           PROCEDURE(STRING path),STRING
 EnsureTrailingSlash     PROCEDURE(STRING path),STRING
 GetFileNameOnly         PROCEDURE(STRING path),STRING
 GetPathOnly             PROCEDURE(STRING path),STRING
+GetEntryName            PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
 Start                   PROCEDURE()
 
 ! Private state
@@ -53,7 +55,7 @@ Destruct PROCEDURE()
 
 ### SetValue
 
-Sets the internal buffer to the specified string.
+Sets the internal buffer to the specified string. Trailing spaces are removed.
 
 ```clarion
 SetValue PROCEDURE(STRING s)
@@ -87,7 +89,7 @@ Start PROCEDURE()
 
 ### Append
 
-Appends a string to the current buffer content.
+Appends a string to the current buffer content. Trailing spaces of the appended string are removed.
 
 ```clarion
 Append PROCEDURE(STRING s)
@@ -144,6 +146,18 @@ Result = StringUtils.GetValue()
 ! Result now contains 'Hi Hi World'
 ```
 
+### EndsWith
+
+Tests whether the buffer ends with a string.
+
+```clarion
+EndsWith PROCEDURE(STRING suffix),BYTE
+```
+
+#### Returns
+
+1 if it does (or `suffix` is blank), otherwise 0.
+
 ### GetFileExtension
 
 Extracts the file extension from a filename.
@@ -164,7 +178,7 @@ The uppercase file extension without the dot, or an empty string if no extension
 
 ```clarion
 StringUtils ZipStringUtilsClass
-Extension STRING
+Extension STRING(32)
 Extension = StringUtils.GetFileExtension('document.pdf')
 ! Extension now contains 'PDF'
 
@@ -195,7 +209,7 @@ The normalized path with consistent backslash separators.
 
 ```clarion
 StringUtils ZipStringUtilsClass
-NormalizedPath STRING
+NormalizedPath STRING(260)
 NormalizedPath = StringUtils.NormalizePath('C:/folder1//folder2/file.txt')
 ! NormalizedPath now contains 'C:\folder1\folder2\file.txt'
 ```
@@ -220,7 +234,7 @@ The path with a trailing backslash added if it didn't already have one.
 
 ```clarion
 StringUtils ZipStringUtilsClass
-Path STRING
+Path STRING(260)
 Path = StringUtils.EnsureTrailingSlash('C:\folder1\folder2')
 ! Path now contains 'C:\folder1\folder2\'
 
@@ -248,7 +262,7 @@ The filename portion of the path without the directory.
 
 ```clarion
 StringUtils ZipStringUtilsClass
-FileName STRING
+FileName STRING(260)
 FileName = StringUtils.GetFileNameOnly('C:\folder1\folder2\document.pdf')
 ! FileName now contains 'document.pdf'
 ```
@@ -267,16 +281,34 @@ GetPathOnly PROCEDURE(STRING path),STRING
 
 #### Returns
 
-The directory portion of the path without the filename.
+The directory portion of the path without the filename and without a trailing backslash. Blank if the path has no backslash.
 
 #### Example
 
 ```clarion
 StringUtils ZipStringUtilsClass
-PathOnly STRING
+PathOnly STRING(260)
 PathOnly = StringUtils.GetPathOnly('C:\folder1\folder2\document.pdf')
-! PathOnly now contains 'C:\folder1\folder2\'
+! PathOnly now contains 'C:\folder1\folder2'
 ```
+
+### GetEntryName
+
+Gives the name a file or folder gets in a ZIP.
+
+```clarion
+GetEntryName PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder),STRING
+```
+
+#### Parameters
+
+- `path` - Full path of the file or folder
+- `baseFolder` - Path to strip. A path that is not under it gives its last name only
+- `isFolder` - 1 for a folder: the name then ends in a backslash
+
+#### Returns
+
+The entry name, or blank for a folder without one (the base folder, a drive root).
 
 ## Private Helper Methods
 

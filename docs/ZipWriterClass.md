@@ -30,6 +30,28 @@ Cleans up resources used by the ZIP writer.
 Destruct()
 ```
 
+### `AddFileToZip`
+
+Adds one file or folder to an open ZIP, reading the file in pieces. This is the method `CreateZipFile` uses.
+
+```clarion
+AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
+```
+
+**Parameters:**
+- `ZipHandle`: Handle to the open ZIP file
+- `ZipEntryName`: Name of the entry; ends in a backslash for a folder
+- `zipfi`: Date and attributes
+- `hFile`: The file, open for reading; not used when `FileSize` is 0
+- `FileSize`: Exact size of the file; over 4 GB is stored using Zip64
+- `ReadBuf`: Work space; its size is the size of one piece
+- `ZipMutex`: Mutex for thread synchronization; may be NULL
+- `UseStoreMethod`: TRUE to store without compression
+
+`CompressionLevel` sets the deflate level and `Options.Password` the password.
+
+**Returns:** 0 on success, error code on failure. After -1010 the ZIP has an entry with only part of the file.
+
 ### `CompressFileToBuffer`
 
 Reads a file and compresses it to the internal buffer.
@@ -90,7 +112,7 @@ WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zi
 Utility method to dump buffer contents as hex for debugging.
 
 ```clarion
-DumpHex(LONG pBuffer, LONG pLen)
+DumpHex(LONG pBuffer, LONG pLen),STRING
 ```
 
 **Parameters:**
@@ -120,9 +142,11 @@ The `Options` structure controls compression behavior:
 
 ```clarion
 MyZipWriter.Options.ZipName = 'archive.zip'        ! ZIP file to create
-MyZipWriter.Options.Compression = CZ_Z_DEFAULT_LEVEL  ! Compression level (default: 6)
 MyZipWriter.Options.Password = 'secret'            ! Optional password
+MyZipWriter.CompressionLevel = CZ_Z_DEFAULT_LEVEL  ! Deflate level 1-9 for the next entry
 ```
+
+ZIP passwords (ZipCrypto) are weak protection, and AES is not supported.
 
 ### `ZipCompBuf` and `ZipCompCap`
 
@@ -137,25 +161,25 @@ ZipCompCap  ULONG   ! Capacity of compressed buffer
 
 The `ZipWriterClass` is designed to work with the `ZipToolsClass` and `ZipWorkerClass` to enable efficient ZIP file creation. It implements:
 
-1. **File Reading**: Efficiently reads files into memory buffers
+1. **File Reading**: Reads files in pieces of up to 4 MB, so large files do not have to fit in memory
 2. **CRC Calculation**: Calculates CRC32 checksums for data integrity
 3. **Compression**: Compresses file data using zlib deflate algorithm
-4. **ZIP Entry Creation**: Creates properly formatted ZIP entries
+4. **ZIP Entry Creation**: Creates properly formatted ZIP entries, with UTF-8 names and Zip64 for files over 4 GB
 5. **Thread Synchronization**: Ensures thread-safe writing to ZIP files
 
-The class is typically used by worker threads in a multi-threaded ZIP creation process, where each thread:
+The class is used by the worker threads of `CreateZipFile`, where each thread:
 
-1. Reads a file into memory
-2. Calculates the CRC32 checksum
-3. Compresses the file data (if appropriate)
-4. Writes the compressed data to the ZIP file with proper synchronization
+1. Opens a file and reads the first piece
+2. Locks the ZIP
+3. Writes the entry, compressing it if appropriate
+4. Unlocks the ZIP
 
 ## Adaptive Compression
 
 The class supports an adaptive compression strategy that automatically selects the optimal compression method and level based on file type and size:
 
-1. If file extension is one of the already-compressed formats (PNG, JPG, etc.) → use STORE method (no compression)
-2. If file is <1 KB → use STORE method
+1. If file extension is one of the already-compressed formats (see [ZipToolsClass](ZipToolsClass.md#adaptive-compression)) → use STORE method (no compression)
+2. If file is under 1024 bytes → use STORE method
 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG → use level 9 (maximum compression)
 4. If file size is >50 MB and extension is EXE, DLL, BIN → use level 1 (fastest)
 5. Otherwise → use level 6 (balanced default)
