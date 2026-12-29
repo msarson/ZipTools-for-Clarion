@@ -7,6 +7,7 @@
 ! Last revision: 15-9-2025
 !---------------------------------------------------------
           MEMBER
+  INCLUDE('CWSYNCHM.INC'),ONCE
           MAP            
             MODULE('zlibwapi dynamic')
 !================================================================
@@ -101,6 +102,23 @@ fp_deflate    UNSIGNED,NAME('cz_deflate')
 fp_deflateEnd UNSIGNED,NAME('cz_deflateEnd')
 fp_crc32  UNSIGNED,NAME('cz_crc32')
 
+!================================================================
+! Binding guard. The handles and pointers above are shared by every thread in
+! the process, so they are bound once, under BindLock, and never cleared.
+! BindLockInit creates the lock at program start, before any thread is started.
+! It is deliberately never destroyed: a global ZipToolsClass may outlive it.
+!================================================================
+LibsBound     BYTE
+BindLock      &ICriticalSection
+BindLockInit  CLASS
+Construct       PROCEDURE()
+              END
+
+BindLockInit.Construct    PROCEDURE()
+  CODE
+  IF BindLock &= NULL
+    BindLock &= NewCriticalSection()
+  END
 
 !--------------------------------------------------------------------
 ! Constructor - Class constructor
@@ -124,11 +142,25 @@ cName     CSTRING(64)
 Result    LONG
 
   CODE
+  IF LibsBound THEN RETURN LEVEL:Benign.
+
+  ! Still NULL only when a global object is constructed before BindLockInit;
+  ! that happens during program start, when there is just one thread.
+  IF BindLock &= NULL
+    BindLock &= NewCriticalSection()
+  END
+  BindLock.Wait()
+  IF LibsBound                           ! another thread bound them while we waited
+    BindLock.Release()
+    RETURN LEVEL:Benign
+  END
+
   IF hZlibWapi = 0
     cName = 'zlibwapi.dll'
     hZlibWapi = cz_LoadLibrary(cName)
     IF hZlibWapi = 0
       Self.Trace('LoadLibs: Failed to load ' & CLIP(cName))
+      BindLock.Release()
       RETURN LEVEL:Notify
     END
   END
@@ -168,6 +200,10 @@ Result    LONG
   Result = Self.BindCoreFunc(fp_deflateEnd,    hZlib1, hZlibWapi, 'deflateEnd',    Result)
   Result = Self.BindCoreFunc(fp_crc32,         hZlib1, hZlibWapi, 'crc32',         Result)
 
+  IF Result = LEVEL:Benign
+    LibsBound = TRUE                     ! only after every pointer is set
+  END
+  BindLock.Release()
   RETURN Result
 
 
@@ -176,13 +212,15 @@ Result    LONG
 !-------------------------------
 ZipApiWrapper.BindFunc    PROCEDURE(*LONG fp, LONG hDll, STRING funcName, LONG curResult)!,LONG
 fnName CSTRING(LEN(CLIP(funcName))+1)
+ProcAddr LONG
   CODE 
   fnName = funcName  
-  fp = cz_GetProcAddress(hDll, fnName)
-  IF fp = 0
+  ProcAddr = cz_GetProcAddress(hDll, fnName)
+  IF ProcAddr = 0
     Self.Trace('Failed ' & CLIP(funcName))
     RETURN LEVEL:Notify
   END
+  fp = ProcAddr
   RETURN curResult
 
 
@@ -191,25 +229,26 @@ fnName CSTRING(LEN(CLIP(funcName))+1)
 !-------------------------------
 ZipApiWrapper.BindCoreFunc    PROCEDURE(*LONG fp, LONG phZlib1, LONG phZlibWapi, STRING funcName, LONG curResult)!,LONG
 fnName CSTRING(LEN(CLIP(funcName))+1)
+ProcAddr LONG
   CODE
   fnName = funcName  
-  fp = 0
   IF hZlib1 <> 0
-    fp = cz_GetProcAddress(phZlib1, fnName)
-    IF fp <> 0
+    ProcAddr = cz_GetProcAddress(phZlib1, fnName)
+    IF ProcAddr <> 0
       Self.Trace('Loaded ' & CLIP(funcName) & ' from zlib1.dll')
     END
   END
-  IF fp = 0 AND hZlibWapi <> 0
-    fp = cz_GetProcAddress(phZlibWapi, fnName)
-    IF fp <> 0
+  IF ProcAddr = 0 AND hZlibWapi <> 0
+    ProcAddr = cz_GetProcAddress(phZlibWapi, fnName)
+    IF ProcAddr <> 0
       Self.Trace('Loaded ' & CLIP(funcName) & ' from zlibwapi.dll (fallback)')
     END
   END
-  IF fp = 0
+  IF ProcAddr = 0
     Self.Trace('Failed ' & CLIP(funcName))
     RETURN LEVEL:Notify
   END
+  fp = ProcAddr
   RETURN curResult
 
 ZipApiWrapper.zipOpen PROCEDURE(*CSTRING ZipFileName, LONG appendmode)
