@@ -43,8 +43,18 @@ reserved          ULONG       ! Reserved for future use
 !*************************************************************************
 ! Data Structures
 !*************************************************************************
+! Size of a field with a file name or path. Clarion 12 with USTRING has room for a UTF-8
+! name of the longest path there: ZipToolsWClass needs that. ZipToolsClass has the same limits in both.
+! Variables have FILE:MaxFilePath * (1 + 2 * Utf8Names) instead, so Utf8Names must be exactly 0 or 1
+  OMIT('**u**',_USTRING_)
+CZ_NAME_SIZE         EQUATE(FILE:MaxFilePath + 1)
+  **u**
+  COMPILE('**u**',_USTRING_)
+CZ_NAME_SIZE         EQUATE(FILE:MaxFilePath * 3 + 1)
+  **u**
+
 ZipQueueType         QUEUE,TYPE
-ZipFileName             CSTRING(FILE:MaxFilePath + 1)  ! Full path to the file
+ZipFileName             CSTRING(CZ_NAME_SIZE)          ! Full path to the file
 version                 ULONG                          ! Version
 version_needed          ULONG                          ! Version needed to extract
 flag                    ULONG                          ! General purpose bit flag
@@ -55,7 +65,7 @@ uncompressed_size       ULONG                          ! Uncompressed size
 ZipFileDate             LONG                           ! File date
 ZipFileTime             LONG                           ! File time
 IsFolder               BYTE                           ! 1 = folder, anything else = file
-BaseFolder              CSTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipFileName; blank, or the file is not in it = use ZipToolsClass.BaseFolder
+BaseFolder              CSTRING(CZ_NAME_SIZE)          ! Path to strip from ZipFileName; blank, or the file is not in it = use ZipToolsClass.BaseFolder
                     END
 
 ! Where the directory of a ZIP is. Positions count from 0 at the start of the file
@@ -70,7 +80,7 @@ EndSize       LONG       ! Its size, with the comment
                 END
 
 ZipOptionsType  GROUP,TYPE
-ZipName       CSTRING(FILE:MaxFilePath+1)
+ZipName       CSTRING(CZ_NAME_SIZE)
 Threads       LONG       ! 1 to 8; 0 means 1
 Password      CSTRING(256)
 Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
@@ -78,14 +88,50 @@ ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
 Comment       CSTRING(512)
              END
 
-UnzipOptionsType  GROUP,TYPE
-ZipName        CSTRING(FILE:MaxFilePath+1)  ! input zip
-OutputFolder   CSTRING(FILE:MaxFilePath+1)  ! destination folder
+UnzipOptionsType GROUP,TYPE
+ZipName        CSTRING(CZ_NAME_SIZE)        ! input zip
+OutputFolder   CSTRING(CZ_NAME_SIZE)        ! destination folder
 Threads        LONG                         ! Not used: extraction uses one thread
 Password       CSTRING(256)                 ! optional, blank = no password
 Overwrite      BYTE                         ! 0=Ask, 1=Fail if exists, 2=Overwrite silently
 ShowProgress   BYTE                         ! TRUE=show progress window, FALSE=quiet
               END
+
+! The same for ZipToolsWClass, with names in Unicode. Only in Clarion 12 with USTRING
+  COMPILE('**u**',_USTRING_)
+ZipQueueWType        QUEUE,TYPE
+ZipFileName             USTRING(FILE:MaxFilePath + 1)  ! Full path to the file
+version                 ULONG                          ! Version
+version_needed          ULONG                          ! Version needed to extract
+flag                    ULONG                          ! General purpose bit flag
+compression_method      ULONG                          ! Compression method
+crc                     STRING(8)                      ! CRC-32 checksum, 8 hex digits
+compressed_size         ULONG                          ! Compressed size
+uncompressed_size       ULONG                          ! Uncompressed size
+ZipFileDate             LONG                           ! File date
+ZipFileTime             LONG                           ! File time
+IsFolder                BYTE                           ! 1 = folder, anything else = file
+BaseFolder              USTRING(FILE:MaxFilePath + 1)  ! Path to strip from ZipFileName; blank, or the file is not in it = use ZipToolsWClass.BaseFolderW
+                    END
+
+ZipOptionsWType GROUP,TYPE
+ZipName       USTRING(FILE:MaxFilePath+1)
+Threads       LONG       ! 1 to 8; 0 means 1
+Password      CSTRING(256)
+Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
+ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
+Comment       CSTRING(512)
+             END
+
+UnzipOptionsWType GROUP,TYPE
+ZipName        USTRING(FILE:MaxFilePath+1)  ! input zip
+OutputFolder   USTRING(FILE:MaxFilePath+1)  ! destination folder
+Threads        LONG                         ! Not used: extraction uses one thread
+Password       CSTRING(256)                 ! optional, blank = no password
+Overwrite      BYTE                         ! 0=Ask, 1=Fail if exists, 2=Overwrite silently
+ShowProgress   BYTE                         ! TRUE=show progress window, FALSE=quiet
+              END
+  **u**
 
 UnzipFileInfoType GROUP,TYPE
 version             ULONG

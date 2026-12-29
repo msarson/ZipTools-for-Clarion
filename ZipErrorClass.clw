@@ -102,7 +102,12 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_INVALID_PARAMETER; ErrorString = 'Invalid parameter'
   OF CZ_ZIP_ERR_FILE_EXISTS    ; ErrorString = 'File exists and was not overwritten'
   OF CZ_ZIP_ERR_TOO_LARGE      ; ErrorString = 'Size is too large for this method'
+  OMIT('**u**',_USTRING_)
   OF CZ_ZIP_ERR_DLL            ; ErrorString = 'zlibwapi.dll is missing, or a zlib function was not found'
+  **u**
+  COMPILE('**u**',_USTRING_)
+  OF CZ_ZIP_ERR_DLL            ; ErrorString = 'zlibwapi.dll or ucrtbase.dll is missing, or a function in them was not found'
+  **u**
   OF CZ_ZIP_ERR_NAME           ; ErrorString = 'File name cannot be converted or is too long'
   OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
   OF CZ_ZIP_ERR_CANCELLED      ; ErrorString = 'Cancelled'

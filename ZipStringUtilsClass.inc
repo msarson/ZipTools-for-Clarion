@@ -27,7 +27,12 @@ ResolvePath             PROCEDURE(STRING path, BYTE always=FALSE),STRING
 Buffer                  &STRING,PRIVATE
 Capacity                LONG,PRIVATE
 Length                  LONG,PRIVATE
+  OMIT('**u**',_USTRING_)
 ZipApi                  &ZipAPIWrapper,PRIVATE
+  **u**
+  COMPILE('**u**',_USTRING_)
+ZipApi                  &ZipAPIWrapper          ! For the library itself: ZipToolsWClass sets its Utf8Names
+  **u**
 
 ! Private helpers
 EnsureCap               PROCEDURE(LONG newCap),PRIVATE

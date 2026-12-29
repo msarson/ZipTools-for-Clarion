@@ -859,7 +859,7 @@ NewCap                              ULONG     ! new capacity
 ZipWriterClass.ReadFileToBuffer PROCEDURE(STRING FileName, *STRING BufRef, ULONG MaxSize, *ULONG OutSize, *ULONG OutCrc)
 FileHandle  LONG
 BytesRead   ULONG,AUTO
-czFileName  CSTRING(FILE:MaxFilePath+1)
+czFileName  CSTRING(CZ_NAME_SIZE)
 crc         ULONG
 pos         ULONG
   CODE

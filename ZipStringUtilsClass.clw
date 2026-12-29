@@ -146,8 +146,15 @@ IsUNC    BYTE
   END
   RETURN SELF.GetValue()
 
+! The variables for paths below are three times as large while names are in UTF-8, and
+! only then: ZipToolsClass keeps the limits it always had
 ZipStringUtilsClass.EnsureTrailingSlash PROCEDURE(STRING path)
+  OMIT('**u**',_USTRING_)
 NormalizedPath STRING(FILE:MaxFilePath)
+  **u**
+  COMPILE('**u**',_USTRING_)
+NormalizedPath STRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names))
+  **u**
 
   CODE
   ! First normalize the path
@@ -169,7 +176,12 @@ NormalizedPath STRING(FILE:MaxFilePath)
 
 ZipStringUtilsClass.GetFileNameOnly PROCEDURE(STRING path)
 i        LONG
+  OMIT('**u**',_USTRING_)
 FilePath STRING(FILE:MaxFilePath)
+  **u**
+  COMPILE('**u**',_USTRING_)
+FilePath STRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names))
+  **u**
   CODE
   ! Handle empty path
   IF ~path
@@ -196,9 +208,16 @@ FilePath STRING(FILE:MaxFilePath)
 !   It never has a drive letter or a "." or ".." part: extractors refuse those
 !--------------------------------------------------------------------
 ZipStringUtilsClass.GetEntryName PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder)
+  OMIT('**u**',_USTRING_)
 FullName   CSTRING(FILE:MaxFilePath+2)
 Prefix     CSTRING(FILE:MaxFilePath+2)
 EntryName  CSTRING(FILE:MaxFilePath+2)
+  **u**
+  COMPILE('**u**',_USTRING_)
+FullName   CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+Prefix     CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+EntryName  CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+  **u**
   CODE
   IF SELF.SplitPath(path, baseFolder, isFolder, FullName, Prefix)
     EntryName = SUB(FullName, LEN(Prefix) + 1, LEN(FullName) - LEN(Prefix))
@@ -219,10 +238,23 @@ EntryName  CSTRING(FILE:MaxFilePath+2)
 
 LastNameOnly ROUTINE
   IF isFolder = 1
+    OMIT('**u**',_USTRING_)
     EntryName = CLIP(SELF.GetFileNameOnly(SUB(FullName, 1, LEN(FullName) - 1)))
+    **u**
+    COMPILE('**u**',_USTRING_)
+    ! In two steps: CLIP of a function result can remove the last byte of a UTF-8 name, if that is A0h
+    EntryName = SELF.GetFileNameOnly(SUB(FullName, 1, LEN(FullName) - 1))
+    EntryName = CLIP(EntryName)
+    **u**
     IF INSTRING(':', EntryName) > 0 THEN EntryName = ''.
   ELSE
+    OMIT('**u**',_USTRING_)
     EntryName = CLIP(SELF.GetFileNameOnly(FullName))
+    **u**
+    COMPILE('**u**',_USTRING_)
+    EntryName = SELF.GetFileNameOnly(FullName)
+    EntryName = CLIP(EntryName)
+    **u**
     IF SUB(EntryName, 2, 1) = ':' THEN EntryName = SUB(EntryName, 3, LEN(EntryName) - 2).
   END
   IF EntryName = '.' OR EntryName = '..' THEN EntryName = ''.
@@ -233,8 +265,14 @@ LastNameOnly ROUTINE
 ! in the way GetEntryName sees it. Parameters as for GetEntryName
 !--------------------------------------------------------------------
 ZipStringUtilsClass.IsInFolder PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder)
+  OMIT('**u**',_USTRING_)
 FullName   CSTRING(FILE:MaxFilePath+2)
 Prefix     CSTRING(FILE:MaxFilePath+2)
+  **u**
+  COMPILE('**u**',_USTRING_)
+FullName   CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+Prefix     CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+  **u**
   CODE
   RETURN SELF.SplitPath(path, baseFolder, isFolder, FullName, Prefix)
 
@@ -246,8 +284,16 @@ Prefix     CSTRING(FILE:MaxFilePath+2)
 !   Prefix ends in one unless it is blank
 !--------------------------------------------------------------------
 ZipStringUtilsClass.SplitPath PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder, *CSTRING FullName, *CSTRING Prefix)
+  OMIT('**u**',_USTRING_)
 UpperStart   CSTRING(FILE:MaxFilePath+2)
 UpperPrefix  CSTRING(FILE:MaxFilePath+2)
+  **u**
+  COMPILE('**u**',_USTRING_)
+UpperStart   CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+UpperPrefix  CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+Slashes      LONG
+i            LONG,AUTO
+  **u**
   CODE
   ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
   Prefix = SELF.EnsureTrailingSlash(baseFolder)
@@ -265,6 +311,28 @@ UpperPrefix  CSTRING(FILE:MaxFilePath+2)
   END
   IF Prefix = '' THEN RETURN FALSE.
 
+  COMPILE('**u**',_USTRING_)
+  IF SELF.ZipApi.Utf8Names
+    ! In UTF-8 a letter and its capital can have a different length, so the start of FullName
+    ! is found by its number of backslashes. Prefix gets its text: callers use the length
+    LOOP i = 1 TO LEN(Prefix)
+      IF Prefix[i] = '\' THEN Slashes += 1.
+    END
+    LOOP i = 1 TO LEN(FullName)
+      IF FullName[i] = '\' THEN Slashes -= 1.
+      IF Slashes = 0 THEN BREAK.
+    END
+    IF Slashes > 0 THEN RETURN FALSE.
+    UpperStart = FullName[1 : i]
+    UpperPrefix = Prefix
+    SELF.ZipApi.UpperCase(UpperStart)
+    SELF.ZipApi.UpperCase(UpperPrefix)
+    IF UpperStart <> UpperPrefix THEN RETURN FALSE.
+    Prefix = FullName[1 : i]
+    RETURN TRUE
+  END
+  **u**
+
   ! Windows paths ignore case; the entry keeps the case of the file name
   UpperStart = SUB(FullName, 1, LEN(Prefix))
   UpperPrefix = Prefix
@@ -279,7 +347,12 @@ UpperPrefix  CSTRING(FILE:MaxFilePath+2)
 ! is relative to the current folder of a drive, such as C:a.txt
 !--------------------------------------------------------------------
 ZipStringUtilsClass.NeedsFullPath PROCEDURE(*CSTRING path)
+  OMIT('**u**',_USTRING_)
 Parts      CSTRING(FILE:MaxFilePath+4)
+  **u**
+  COMPILE('**u**',_USTRING_)
+Parts      CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 4)
+  **u**
   CODE
   IF SUB(path, 2, 1) = ':' AND SUB(path, 3, 1) <> '\' THEN RETURN TRUE.
   Parts = '\' & path & '\'
@@ -297,8 +370,14 @@ Parts      CSTRING(FILE:MaxFilePath+4)
 !   to resolve, or when Windows cannot do it
 !--------------------------------------------------------------------
 ZipStringUtilsClass.ResolvePath PROCEDURE(STRING path, BYTE always=FALSE)
+  OMIT('**u**',_USTRING_)
 Source     CSTRING(FILE:MaxFilePath+2)
 FullPath   CSTRING(FILE:MaxFilePath+2)
+  **u**
+  COMPILE('**u**',_USTRING_)
+Source     CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+FullPath   CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 2)
+  **u**
 PathLen    ULONG,AUTO
   CODE
   Source = SELF.NormalizePath(path)
@@ -310,7 +389,12 @@ PathLen    ULONG,AUTO
 
 ZipStringUtilsClass.GetPathOnly PROCEDURE(STRING path)
 i        LONG
+  OMIT('**u**',_USTRING_)
 FilePath STRING(FILE:MaxFilePath)
+  **u**
+  COMPILE('**u**',_USTRING_)
+FilePath STRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names))
+  **u**
   CODE
   ! Handle empty path
   IF ~path

@@ -366,21 +366,37 @@ ThreadNo                      LONG
 WorkQueue                   QUEUE(ZipQueueType)      ! the records to store
                             END
 Names                       QUEUE                    ! entry names already used in this call
-EntryName                     CSTRING(FILE:MaxFilePath + 2)
+EntryName                     CSTRING(CZ_NAME_SIZE + 1)
                             END
 DuplicateCount              LONG                     ! files left out because their name was already used
+  OMIT('**u**',_USTRING_)
 DuplicateFile               CSTRING(FILE:MaxFilePath + 1) ! the first of them
+  **u**
+  COMPILE('**u**',_USTRING_)
+DuplicateFile               CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 1)
+  **u**
 ZipMutex                    &IMutex
 AllFinished                BYTE
 FilesDone                   LONG
 StartErrors                 LONG                     ! workers that could not be created
 w                           LONG
 ThreadCount                 LONG(8)
+  OMIT('**u**',_USTRING_)
 FileToZip                   CSTRING(FILE:MaxFileName + 1)
+  **u**
+  COMPILE('**u**',_USTRING_)
+! Room for a UTF-8 name while ZipToolsWClass works. Otherwise the limits of Clarion 10
+NameLimit                   LONG,AUTO
+JoinedName                  CSTRING(CZ_NAME_SIZE + 1)
+FileToZip                   CSTRING(CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_NAME_SIZE, FILE:MaxFileName + 1))
+ZipPath                     CSTRING(CHOOSE(SELF.ZipApi.Utf8Names = TRUE, CZ_NAME_SIZE, FILE:MaxFileName + 1))
+  **u**
 FileCount                   LONG
 MAX_THREADS                 EQUATE(8)
 UserResponse                LONG
+  OMIT('**u**',_USTRING_)
 ZipPath                     CSTRING(FILE:MaxFileName + 1)
+  **u**
 FileUtility                 ZipFileUtilitiesClass
 Window                      WINDOW('Zipping Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(2)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
@@ -388,9 +404,16 @@ Window                      WINDOW('Zipping Files'),AT(,,218,88),CENTER,GRAY,FON
                             END
 TotalFileSize               ULONG
 ZipComment                  CSTRING(1001)            ! blank keeps the comment of a zip that is appended to
+  OMIT('**u**',_USTRING_)
 FullPath                    CSTRING(FILE:MaxFilePath + 1) ! of the zip: the current folder can change while this runs
 PathLength                  LONG,AUTO
 TempPath                    CSTRING(FILE:MaxFilePath + 1) ! written instead of an existing zip; blank if that is not done
+  **u**
+  COMPILE('**u**',_USTRING_)
+FullPath                    CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 1)
+PathLength                  LONG,AUTO
+TempPath                    CSTRING(FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names) + 1)
+  **u**
 OldHandle                   LONG(CZ_INVALID_HANDLE_VALUE) ! the existing zip, kept open until it is replaced
 CanCancel                   BYTE(TRUE)
 ButtonShown                 BYTE
@@ -399,7 +422,7 @@ Cancelled                   BYTE                     ! work was left undone beca
 StartStopped                BYTE                     ! cancelled before every worker was started
 AssignedCount               LONG                     ! records given to the workers
 FirstPos                    REAL(-1)                 ! where files are added to an existing zip
-CutFile                     CSTRING(FILE:MaxFilePath + 1) ! its entry was cut short by a cancel
+CutFile                     CSTRING(CZ_NAME_SIZE)    ! its entry was cut short by a cancel
 WriteFailed                 BYTE
 CloseFailed                 BYTE
 WorkerMissing               BYTE                     ! a worker did not run, so its files are not in the zip
@@ -428,7 +451,12 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
   ELSE
     ThreadCount = Self.Options.Threads
   END
-  Self.Trace('CreateZipFile: Start') 
+  Self.Trace('CreateZipFile: Start')
+  COMPILE('**u**',_USTRING_)
+  NameLimit = FILE:MaxFilePath * (1 + 2 * SELF.ZipApi.Utf8Names)
+  FileUtility.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+  FileUtility.StringUtils.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+  **u**
   FileToZip = CLIP(Self.Options.ZipName)
   IF FileToZip
     !Ensures full path exists
@@ -444,13 +472,26 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
     FullPath  = FileToZip
     CanCancel = FALSE                                ! what is deleted or replaced at the end must be certain
   END
+  OMIT('**u**',_USTRING_)
   IF EXISTS(FullPath)
+  **u**
+  COMPILE('**u**',_USTRING_)
+  IF (SELF.ZipApi.Utf8Names AND SELF.ZipApi.GetFileAttributes(FullPath) <> -1) OR (NOT SELF.ZipApi.Utf8Names AND EXISTS(FullPath))
+  **u**
     Self.Trace('CreateZipFile: File already exists: ' & FileToZip & ' Overwrite=' & Self.Options.OverWrite) 
 
     CASE Self.Options.Overwrite
     OF CZ_ZIP_OVERWRITE_ASK   ! Ask user
       SetCursor()  ! Reset cursor for message box
+      COMPILE('**u**',_USTRING_)
+      IF SELF.ZipApi.Utf8Names
+        UserResponse = MESSAGE(TOUNICODE('The file "' & FileToZip & '" already exists.|Do you want to overwrite it?', CZ_CP_UTF8), 'File Exists', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No)
+      ELSE
+      **u**
       UserResponse = MESSAGE('The file "' & FileToZip & '" already exists.|Do you want to overwrite it?', 'File Exists', ICON:Question, BUTTON:Yes+BUTTON:No, BUTTON:No)
+      COMPILE('**u**',_USTRING_)
+      END
+      **u**
       SetCursor(Cursor:Wait)  ! Restore wait cursor
 
       IF UserResponse = BUTTON:No
@@ -502,6 +543,12 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
   IF zipFH <= 0
     DO DropTempFile
     Self.Errors.SetError('CreateZipFile: zipOpen failed', CZ_ZIP_ERR_CREATE)
+    COMPILE('**u**',_USTRING_)
+    IF SELF.ZipApi.Utf8Names
+      MESSAGE(TOUNICODE('Failed to create zip file: ' & Options.ZipName, CZ_CP_UTF8), 'Error')
+      RETURN 1
+    END
+    **u**
     MESSAGE('Failed to create zip file: ' & Options.ZipName, 'Error')
     RETURN 1
   END
@@ -523,18 +570,30 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
     WorkQueue = FileQueue
+    COMPILE('**u**',_USTRING_)
+    IF LEN(WorkQueue.ZipFileName) > NameLimit THEN WorkQueue.ZipFileName = WorkQueue.ZipFileName[1 : NameLimit].
+    IF LEN(WorkQueue.BaseFolder) > NameLimit THEN WorkQueue.BaseFolder = WorkQueue.BaseFolder[1 : NameLimit].
+    **u**
     WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
     ! The base folder is decided here, for this check and for the worker. A record's own
     ! base folder does not count if it is not the file's: then it was left from another file
     IF WorkQueue.BaseFolder = '' OR |
        NOT Self.StringUtils.IsInFolder(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
       WorkQueue.BaseFolder = Self.BaseFolder
+      COMPILE('**u**',_USTRING_)
+      IF LEN(WorkQueue.BaseFolder) > NameLimit THEN WorkQueue.BaseFolder = WorkQueue.BaseFolder[1 : NameLimit].
+      **u**
     END
     CLEAR(Names)
     ! Compared without case, because Windows cannot extract both a.txt and A.TXT. The first
     ! record with a name claims it, even if its file then cannot be opened
     Names.EntryName = Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
     IF WorkQueue.IsFolder = 1 AND Names.EntryName = '' THEN CYCLE.   ! the base folder itself: nothing to store
+    COMPILE('**u**',_USTRING_)
+    IF SELF.ZipApi.Utf8Names                         ! as zipOpenNewEntry stores it: an accent can be a separate character
+      IF SELF.ZipApi.ConvertName(CZ_CP_UTF8, CZ_CP_UTF8, Names.EntryName, JoinedName) THEN Names.EntryName = JoinedName.
+    END
+    **u**
     Self.ZipApi.UpperCase(Names.EntryName)
     GET(Names, Names.EntryName)
     IF NOT ERRORCODE()
@@ -1072,14 +1131,14 @@ ProcessedFiles          LONG
 RecordQueueCount        LONG
 zip_fileinfo            LIKE(zip_fileinfo_s)
 STime                   STRING(8),AUTO
-RelativePath            CSTRING(FILE:MaxFilePath+2)
+RelativePath            CSTRING(CZ_NAME_SIZE+1)
 UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
 FileHandle              LONG
 FileSize                REAL                         ! can be over 4 GB
 DosTime                 ULONG                        ! modified time of the file, in ZIP format
 NoData                  STRING(1)                    ! for folders
-czFileName              CSTRING(FILE:MaxFilePath+1)
+czFileName              CSTRING(CZ_NAME_SIZE)
 FileUtility            ZipFileUtilitiesClass
 FileExt                CSTRING(10)  ! For storing file extension
 

@@ -17,6 +17,7 @@
     #FOR(%applicationTemplateInstance)
       #Context(%application,%applicationTemplateInstance)
         #insert(%ReadClassesPR,'ZipToolsClass.inc',%pa,%force)
+        #insert(%ReadClassesPR,'ZipToolsWClass.inc',%pa,%force)
         #insert(%ReadClassesPR,'ZipFileUtilitiesClass.inc',%pa,%force)
         #insert(%ReadClassesPR,'ZipApiWrapper.inc',%pa,%force)
         #insert(%ReadClassesPR,'ZipErrorClass.inc',%pa,%force)
@@ -73,6 +74,7 @@ ___    ZLIB1.DLL
 #!-----------------------------------------------------------------------------!
 #AT(%AfterGlobalIncludes),where(%NoGloZipTools=0)
   include('ZipToolsClass.Inc'),ONCE
+  include('ZipToolsWClass.Inc'),ONCE
   #INSERT(%IncludeAdditionalIncFiles)
 #ENDAT
 

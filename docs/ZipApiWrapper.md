@@ -139,6 +139,8 @@ zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG met
 
 `ConvertName(FromCodePage, ToCodePage, Source, Dest)` converts a name between code pages, and `IsUtf8(Source)` tests whether a name is valid UTF-8.
 
+In Clarion 12 versions with `USTRING` there is a property `Utf8Names`. While it is TRUE, every file name given to or returned by the wrapper is UTF-8 instead of text in the Windows code page. It is for the library itself: `ZipToolsWClass` sets it while one of its methods runs. Opening a ZIP then needs `zipOpen2_64` and `unzOpen2_64` in `zlibwapi.dll`, and the Universal C Runtime of Windows (`ucrtbase.dll`); without them the error is -213.
+
 #### `zipWriteInFileInZip`
 
 Writes data to the current file in the ZIP archive.
@@ -431,7 +433,7 @@ The wrapper also provides access to several Windows API functions for file opera
 - `SetFileDosTime`, `GetFileDosTime`: Sets or gets the date and time of a file
 - `GetFileAttributes`, `GetFullPathName`: Gets the attributes or full path of a file
 - `ReplaceFile`, `MoveFileEx`: Replaces or moves a file
-- `UpperCase`: Makes a name upper case the way Windows compares file names, including accented letters. A letter whose capital is not in the code page stays as it is, and the length never changes
+- `UpperCase`: Makes a name upper case the way Windows compares file names, including accented letters. A letter whose capital is not in the code page stays as it is. The length never changes, except while `Utf8Names` is TRUE: a few letters then make the text shorter, so use it only to compare names
 - `IsMultiByte`: Tells if the Windows code page has characters of more than one byte (Japanese, Chinese, Korean or UTF-8)
 - `IsCharStart`, `FindText`, `LastBackslash`, `EndsInBackslash`: Search a name or path without taking the second byte of a Japanese, Chinese or Korean character for a backslash or `|`
 - `NextChar`: Position of the next character in a name, which can be more than one byte further

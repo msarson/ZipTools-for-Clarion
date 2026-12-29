@@ -237,8 +237,30 @@ Replacing an existing ZIP needs disk space for the old and the new one together.
 - A queue record's `BaseFolder` is stripped from its file name, and wins over `MyZip.BaseFolder`.
 - If two files would get the same name in the ZIP, the first is stored and the others are left out (error -1008).
 - Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
-- Names are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting (error -214 otherwise).
+- Names are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting (error -214 otherwise). In Clarion 12 versions with `USTRING`, `ZipToolsWClass` has no such limit.
 - ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
+
+### File Names in Unicode
+
+In Clarion 12 versions with `USTRING`, use `ZipToolsWClass` for files, folders and ZIPs with any name that Windows allows, such as Greek and Japanese names together:
+
+```clarion
+  INCLUDE('ZipToolsWClass.inc'),ONCE
+
+MyZip ZipToolsWClass
+FileQ QUEUE(ZipQueueWType)
+      END
+ZipOpts LIKE(ZipOptionsWType)
+
+IF MyZip.SelectFilesToZip(FileQ)
+  ZipOpts.ZipName = U'C:\Output\<937>.zip'      ! 937 = the Greek capital omega
+  IF MyZip.CreateZipFile(FileQ, ZipOpts) <> 0
+    MESSAGE('Error: ' & MyZip.GetErrorMessage() & '|' & MyZip.ErrorFileW)
+  END
+END
+```
+
+`ZipToolsClass` works as before in every Clarion version. See [ZipToolsWClass](docs/ZipToolsWClass.md).
 
 ### Passwords
 
@@ -272,6 +294,7 @@ UnzipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 ## Detailed Documentation
 
 - [ZipToolsClass](docs/ZipToolsClass.md) - Main class for ZIP operations
+- [ZipToolsWClass](docs/ZipToolsWClass.md) - The same with file names in Unicode, for Clarion 12 with `USTRING`
 - [ZipWorkerClass](docs/ZipWorkerClass.md) - Handles threading and worker operations
 - [ZipWriterClass](docs/ZipWriterClass.md) - Manages ZIP file creation
 - [ZipReaderClass](docs/ZipReaderClass.md) - Manages ZIP file extraction
