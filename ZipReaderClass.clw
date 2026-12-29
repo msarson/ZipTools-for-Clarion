@@ -399,6 +399,10 @@ Result            LONG,AUTO
     ! this library stored it in the Windows code page. They can be recognised by
     ! "version made by": minizip leaves it 0, other programs fill it in
     CodePage = CZ_CP_ACP
+  ELSIF INLIST(BAND(BSHIFT(FileInfo.version, -8), 0FFh), 3, 19) AND SELF.ZipApi.IsUtf8(StoredName)
+    ! Unix (3) and macOS (19) programs often store UTF-8 without the flag. Text in
+    ! another code page is hardly ever valid UTF-8 by chance
+    CodePage = CZ_CP_UTF8
   ELSE
     CodePage = CZ_CP_OEM
   END

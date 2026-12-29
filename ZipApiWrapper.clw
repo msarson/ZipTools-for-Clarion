@@ -635,6 +635,13 @@ UsedDefault                 LONG                                    ! Set if a c
   Dest[DestLen + 1] = '<0>'
   RETURN CHOOSE(UsedDefault = 0, TRUE, FALSE)
 
+! TRUE if the bytes of Source are valid UTF-8, which includes pure ASCII
+ZipApiWrapper.IsUtf8  PROCEDURE(*CSTRING Source)
+  CODE
+  IF Source = '' THEN RETURN TRUE.
+  ! 8 = MB_ERR_INVALID_CHARS
+  RETURN CHOOSE(cz_MultiByteToWideChar(CZ_CP_UTF8, 8, ADDRESS(Source), LEN(Source), CZ_NULL, 0) > 0, TRUE, FALSE)
+
 ZipApiWrapper.IsAscii PROCEDURE(*CSTRING Name)
 i                       LONG,AUTO
   CODE
