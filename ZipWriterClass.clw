@@ -265,7 +265,7 @@ NewCap                              ULONG     ! new capacity
         Self.ZipCompBuf &= NewBuf
         Self.ZipCompCap  = NewCap
 
-        COMPILE('TraceOn',CZ_TRACEON=1); SELF.Trace('CompressFileToBuffer: Buffer resized to ' & NewCap & ' bytes for ' & CLIP(FileName)) !TraceOn
+        SELF.Trace('CompressFileToBuffer: Buffer resized to ' & NewCap & ' bytes for ' & CLIP(FileName))
       END
 
       zs.next_out  = ADDRESS(Self.ZipCompBuf) + OutCompSize
@@ -365,5 +365,7 @@ ZipWriterClass.Trace   PROCEDURE(STRING pmsg)
 cmsg                CSTRING(LEN(CLIP(pmsg)) + 1)
   CODE
   ! Only log if debug mode is on
+  COMPILE('TraceOn',CZ_TRACEON=1)
   CMsg = pmsg
   SELF.ZipApi.ODS(CMsg)
+  !TraceOn

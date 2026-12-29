@@ -164,7 +164,6 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
                   POST(EVENT:CloseWindow)
                 ELSE
                   LocalPassword = CLIP(Self.UnzipOptions.Password)
-                  SELF.Trace('ExtractZipFile: Encrypted file, using password [' & LocalPassword & ']')
                   Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
                   SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFilePassword = ' & Result)
                 END
