@@ -15,8 +15,14 @@ All notable changes to the ZipTools project will be documented in this file.
   - `ZipWriterClass`: `CancelFlag`, `EntryCut`, `WriteFailed`, `Stopping`, `WritePiece`, `FindDirectory`, `RemoveLastEntry`, `ReadEnd`, `ReadAt`, `WriteAt`, `GetNumber`, `PutNumber`
   - `ZipWorkerClass`: `CancelFlag`, `Ran`, `Stopped`, `CutFile`, `Stopping`
   - `ZipApiWrapper`: `SeekFile`, `TruncateFile`, `GetFileLinks`
+- The same for these members (#40, #41):
+  - `ZipToolsClass`: `TestZipFile`, `ExtractFiles`, `StartReading`, `EndReading`
+  - `ZipReaderClass`: `TestZipFile`, `ExtractFiles`, `ErrorFile`, `ReadEntries`, `NameHash`, `IsChosenName`, `IsChosenPattern`, `MatchesPattern`, `UseSlashes`
+  - `ZipApiWrapper`: `NextChar`
 
 ### Added
+- `ZipToolsClass.TestZipFile` checks every file in a ZIP without writing anything. It returns 0 if the ZIP is good; otherwise `ErrorFile` is the first damaged file. See [ZipToolsClass](docs/ZipToolsClass.md#testzipfile) (#40)
+- `ZipToolsClass.ExtractFiles` extracts only the files that match a pattern, such as `'*.txt|docs/'`, or the records of a queue from `GetZipContents`. If one of them is not in the ZIP, the others are extracted and the error is the new `CZ_ZIP_ERR_NOT_FOUND` (-216). See [ZipToolsClass](docs/ZipToolsClass.md#extractfiles) (#41)
 - Cancel a running `CreateZipFile` or `ExtractZipFile`: with the button, with `ZipToolsClass.Cancel` from any thread, or by overriding `ZipToolsClass.IsCancelled`. Nothing that is incomplete is left behind; if the clean-up itself fails, the error is -1010 or -1005 instead of -215. See [ZipToolsClass](docs/ZipToolsClass.md#cancelling) (#39)
 - `ZipWriterClass.FindDirectory` and `RemoveLastEntry`, and `ZipApiWrapper.SeekFile`, `TruncateFile` and `GetFileLinks` (#39)
 
