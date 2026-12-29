@@ -17,7 +17,6 @@
 ! Windows API values used while extracting
 UZ_CREATE_NEW              EQUATE(1)    ! CreateFile: fail if the file exists
 UZ_ERROR_FILE_EXISTS       EQUATE(80)
-UZ_MOVEFILE_REPLACE        EQUATE(1)    ! MoveFileEx: replace an existing file
 UZ_REPLACE_IGNORE_MERGE    EQUATE(2)    ! ReplaceFile: go on if a permission cannot be copied
 UZ_ERROR_OLD_FILE_MOVED    EQUATE(1177) ! ReplaceFile: failed, old file has the backup name
 
@@ -81,7 +80,7 @@ Working           BYTE(FALSE)         ! Entries are being extracted, a part on e
 EntryOpen         BYTE(FALSE)         ! Halfway an entry: the temporary file is open too
 ButtonShown       BYTE
 ProgramCloses     BYTE(FALSE)
-SliceStart       LONG
+SliceStart        LONG
 Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(1)
                     PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                     BUTTON('Cancel'),AT(79,58,60,16),USE(?CancelButton),KEY(27),SKIP
@@ -253,95 +252,95 @@ StopExtracting ROUTINE
 
 ! Handles the current entry. A file is only opened here: ExtractPiece does the rest
 StartEntry ROUTINE
-        CurrentFile += 1
-        CLEAR(FileInfo)
-        Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
-        IF Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME
-          IF Result = CZ_ZIP_ERR_NAME
-            Self.Errors.SetError('ExtractZipFile: Entry name cannot be used on this PC [' & CLIP(FileName) & ']', CZ_ZIP_ERR_NAME)
-            ClosingWindow = 1
-            POST(EVENT:CloseWindow)
-          ELSIF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FilePath)
-            Self.Errors.SetError('ExtractZipFile: Unsafe or invalid entry name refused [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
-            ClosingWindow = 1
-            POST(EVENT:CloseWindow)
-          ELSIF FileName
-            Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
+  CurrentFile += 1
+  CLEAR(FileInfo)
+  Result = SELF.GetEntryInfo(unzFH, FileInfo, FileName)
+  IF Result = CZ_Z_OK OR Result = CZ_ZIP_ERR_NAME
+    IF Result = CZ_ZIP_ERR_NAME
+      Self.Errors.SetError('ExtractZipFile: Entry name cannot be used on this PC [' & CLIP(FileName) & ']', CZ_ZIP_ERR_NAME)
+      ClosingWindow = 1
+      POST(EVENT:CloseWindow)
+    ELSIF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FilePath)
+      Self.Errors.SetError('ExtractZipFile: Unsafe or invalid entry name refused [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
+      ClosingWindow = 1
+      POST(EVENT:CloseWindow)
+    ELSIF FileName
+      Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
 
-            IF SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
-              Self.Trace('ExtractZipFile: Creating directory [' & CLIP(FilePath) & ']')
-              IF NOT FileUtility.CreateDirectoriesFromPath(FilePath)
-                Self.Errors.SetError('ExtractZipFile: Failed to create directory [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_EXTRACT)
-                ClosingWindow = 1
-                POST(EVENT:CloseWindow)
-              END
-            ELSIF SELF.KeepExistingFile(FilePath, Written, MoveFlags, RefusedCount, Cancelled)
-              Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
-              IF Cancelled
-                Self.Errors.SetError('ExtractZipFile: Cancelled by the user', CZ_ZIP_ERR_FILE_EXISTS2)
-                ClosingWindow = 1
-                POST(EVENT:CloseWindow)
-              END
-            ELSE
-              DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
-              IF DirectoryPath
-                IF NOT FileUtility.CreateDirectoriesFromPath(DirectoryPath)
-                  Self.Errors.SetError('ExtractZipFile: Failed to ensure directory exists [' & CLIP(DirectoryPath) & ']', CZ_ZIP_ERR_EXTRACT)
-                  ClosingWindow = 1
-                  POST(EVENT:CloseWindow)
-                END
-              END
-
-              ! Handle encrypted files
-              IF BAND(FileInfo.flag,1) <> 0
-                ! Explicit empty-string test - clearer than '~Password' and
-                ! consistent with the rest of the code. No CLIP needed -
-                ! comparing a string to '' already ignores trailing blanks.
-                IF Self.UnzipOptions.Password = ''
-                  Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
-                  Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
-                  ClosingWindow = 1
-                  POST(EVENT:CloseWindow)
-                ELSE
-                  LocalPassword = CLIP(Self.UnzipOptions.Password)
-                  Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
-                  SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFilePassword = ' & Result)
-                END
-              ELSE
-                Result = SELF.ZipApi.unzOpenCurrentFile(unzFH)
-                SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFile = ' & Result)
-              END
-
-              IF Result = CZ_Z_OK
-                ! Write to a temporary file, so an existing file is only replaced
-                ! once the entry has been read and verified completely
-                FileComplete = FALSE
-                TotalWritten = 0
-                EntryCrc = 0
-                ! FFFFFFFFh means the real size is stored elsewhere (Zip64). In decimal,
-                ! because a ULONG is never equal to 0FFFFFFFFh in Clarion
-                SizeUnknown = CHOOSE(FileInfo.uncompressed_size = 4294967295, TRUE, FALSE)
-                FileHandle = SELF.CreateTempFile(FilePath, TempPath)
-                IF FileHandle <> CZ_INVALID_HANDLE_VALUE
-                  Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
-                  EntryOpen = TRUE
-                  EXIT                                    ! ExtractPiece goes on from here
-                END
-                Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
-                DO EndEntry
-              ELSE
-                Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
-                ClosingWindow = 1
-                POST(EVENT:CloseWindow)
-              END
-            END
-          END
-        ELSE
-          Self.Errors.SetError('ExtractZipFile: unzGetCurrentFileInfo failed', CZ_ZIP_ERR_EXTRACT)
+      IF SELF.EndsInSlash(FileName) OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
+        Self.Trace('ExtractZipFile: Creating directory [' & CLIP(FilePath) & ']')
+        IF NOT FileUtility.CreateDirectoriesFromPath(FilePath)
+          Self.Errors.SetError('ExtractZipFile: Failed to create directory [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_EXTRACT)
           ClosingWindow = 1
           POST(EVENT:CloseWindow)
         END
-        DO NextEntry
+      ELSIF SELF.KeepExistingFile(FilePath, Written, MoveFlags, RefusedCount, Cancelled)
+        Self.Trace('ExtractZipFile: Keeping existing file [' & CLIP(FilePath) & ']')
+        IF Cancelled
+          Self.Errors.SetError('ExtractZipFile: Cancelled by the user', CZ_ZIP_ERR_FILE_EXISTS2)
+          ClosingWindow = 1
+          POST(EVENT:CloseWindow)
+        END
+      ELSE
+        DirectoryPath = SELF.StringUtils.GetPathOnly(FilePath)
+        IF DirectoryPath
+          IF NOT FileUtility.CreateDirectoriesFromPath(DirectoryPath)
+            Self.Errors.SetError('ExtractZipFile: Failed to ensure directory exists [' & CLIP(DirectoryPath) & ']', CZ_ZIP_ERR_EXTRACT)
+            ClosingWindow = 1
+            POST(EVENT:CloseWindow)
+          END
+        END
+
+        ! Handle encrypted files
+        IF BAND(FileInfo.flag,1) <> 0
+          ! Explicit empty-string test - clearer than '~Password' and
+          ! consistent with the rest of the code. No CLIP needed -
+          ! comparing a string to '' already ignores trailing blanks.
+          IF Self.UnzipOptions.Password = ''
+            Self.Errors.SetError('ExtractZipFile: Encrypted file, no password provided [' & CLIP(FileName) & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+            Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
+            ClosingWindow = 1
+            POST(EVENT:CloseWindow)
+          ELSE
+            LocalPassword = CLIP(Self.UnzipOptions.Password)
+            Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
+            SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFilePassword = ' & Result)
+          END
+        ELSE
+          Result = SELF.ZipApi.unzOpenCurrentFile(unzFH)
+          SELF.Trace('ExtractZipFile: Result from unzOpenCurrentFile = ' & Result)
+        END
+
+        IF Result = CZ_Z_OK
+          ! Write to a temporary file, so an existing file is only replaced
+          ! once the entry has been read and verified completely
+          FileComplete = FALSE
+          TotalWritten = 0
+          EntryCrc = 0
+          ! FFFFFFFFh means the real size is stored elsewhere (Zip64). In decimal,
+          ! because a ULONG is never equal to 0FFFFFFFFh in Clarion
+          SizeUnknown = CHOOSE(FileInfo.uncompressed_size = 4294967295, TRUE, FALSE)
+          FileHandle = SELF.CreateTempFile(FilePath, TempPath)
+          IF FileHandle <> CZ_INVALID_HANDLE_VALUE
+            Self.Trace('ExtractZipFile: Writing to [' & CLIP(TempPath) & ']')
+            EntryOpen = TRUE
+            EXIT                                     ! ExtractPiece goes on from here
+          END
+          Self.Errors.SetError('ExtractZipFile: Failed to create output file [' & CLIP(FilePath) & ']', CZ_ZIP_ERR_FILE_WRITE)
+          DO EndEntry
+        ELSE
+          Self.Errors.SetError('ExtractZipFile: Failed to open file [' & CLIP(FileName) & ']',Result)
+          ClosingWindow = 1
+          POST(EVENT:CloseWindow)
+        END
+      END
+    END
+  ELSE
+    Self.Errors.SetError('ExtractZipFile: unzGetCurrentFileInfo failed', CZ_ZIP_ERR_EXTRACT)
+    ClosingWindow = 1
+    POST(EVENT:CloseWindow)
+  END
+  DO NextEntry
 
 ! Extracts the next part of the open entry, and goes to the next entry after the last part
 ExtractPiece ROUTINE
@@ -648,13 +647,15 @@ Answer            LONG,AUTO
 !   MoveFlags - UZ_MOVEFILE_REPLACE if an existing file may be replaced
 !
 ! Returns:
-!   TRUE on success; FALSE if it failed, and then the old file is still there
+!   TRUE on success; FALSE if it failed, and then the old file is still there. In a
+!   rare case it is left under another name, which is then in MovedOldFile
 !--------------------------------------------------------------------
 ZipReaderClass.MoveIntoPlace PROCEDURE(*CSTRING TempPath, *CSTRING FilePath, LONG MoveFlags)
 BackupPath        CSTRING(FILE:MaxFilePath+1)
 Handle            LONG,AUTO
 ErrorCode         LONG,AUTO
   CODE
+  SELF.MovedOldFile = ''
   IF MoveFlags = UZ_MOVEFILE_REPLACE AND SELF.ZipApi.GetFileAttributes(FilePath) <> -1
     Handle = SELF.CreateTempFile(FilePath, BackupPath)      ! Reserves an unused name
     IF Handle <> CZ_INVALID_HANDLE_VALUE
@@ -665,6 +666,7 @@ ErrorCode         LONG,AUTO
       END
       IF ErrorCode = UZ_ERROR_OLD_FILE_MOVED
         IF NOT SELF.ZipApi.MoveFileEx(BackupPath, FilePath, 0)
+          SELF.MovedOldFile = BackupPath
           SELF.Trace('MoveIntoPlace: The old file is now [' & BackupPath & ']')
         END
         RETURN FALSE

@@ -42,6 +42,7 @@ BaseFolder      CSTRING(FILE:MaxFilePath+1)  ! Base folder path for relative pat
 Options         LIKE(ZipOptionsType)
 FilesDone           LONG        ! Files handled so far, including failed ones (for the progress bar)
 CancelFlag          &LONG       ! Not 0 = stop as soon as possible. NULL if the operation cannot be cancelled
+Ran                 BYTE        ! TRUE once the thread runs and has everything it needs
 Stopped             BYTE        ! TRUE if the thread stopped because of CancelFlag and left files out
 CutFile             CSTRING(FILE:MaxFilePath+1)  ! The file whose entry was cut short by that, blank if none
 Finished            BYTE        ! TRUE once the thread will never touch this object again: only then may it be disposed
@@ -55,6 +56,8 @@ Init                PROCEDURE(LONG pStartIdx, LONG pEndIdx, *ZipQueueType pSourc
 InitThreadData      PROCEDURE(LONG ZipHandle, *IMutex ZipMutex, *ZipQueueType FileQueue, LONG ThreadNum, LONG FilesPerThread, LONG ThreadCount, *ZipToolsClass zipBase, <ULONG TotalFileSize>),PROC,VIRTUAL
 BuildQueue          PROCEDURE(),LONG,PROC,VIRTUAL
 Kill                PROCEDURE()
+! For the library itself: is the operation cancelled?
+Stopping            PROCEDURE(),BYTE
 ! Debug and error handling
 Trace                   PROCEDURE(STRING Message)
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, *CSTRING ZipPath),LONG,Virtual

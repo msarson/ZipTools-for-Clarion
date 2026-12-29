@@ -312,7 +312,7 @@ Found         BYTE,AUTO
 ! this. The new directory, without the entry, is written where the entry starts,
 ! and the file ends after that. The ZIP must be closed, and must be just written by
 ! minizip: everything is checked first, and if anything is not as expected the file
-! is not changed.
+! is not changed. If writing fails, the old data is put back.
 !
 ! Parameters:
 !   ZipPath  - The ZIP file
@@ -326,6 +326,7 @@ hFile         LONG,AUTO
 ZipEnd        LIKE(ZipEndType)
 Dir           &STRING                                ! Everything from the directory to the end of the file
 Header        &STRING                                ! Local header and name of the entry
+Old           &STRING                                ! What the new directory is written over
 Total         REAL,AUTO
 NewSize       LONG,AUTO
 LastPos       LONG,AUTO                              ! Record of the last entry in Dir
@@ -336,7 +337,6 @@ NameSize      LONG,AUTO
 Pos           LONG,AUTO
 FieldPos      LONG,AUTO
 i             LONG,AUTO
-Written       ULONG
 Removed       BYTE(FALSE)
   CODE
   IF FirstPos < 0 THEN RETURN FALSE.
@@ -348,6 +348,7 @@ Removed       BYTE(FALSE)
   DO CheckAndRemove
   DISPOSE(Dir)
   DISPOSE(Header)
+  DISPOSE(Old)
   IF NOT SELF.ZipApi.CloseFile(hFile) THEN Removed = FALSE.
   IF NOT Removed THEN SELF.Trace('RemoveLastEntry: the entry was not removed').
   RETURN Removed
@@ -432,10 +433,18 @@ CheckAndRemove ROUTINE
     SELF.PutNumber(Dir, Pos+16, 4, EntryPos - ZipEnd.InFront)
   END
 
-  IF NOT SELF.ZipApi.SeekFile(hFile, EntryPos) THEN EXIT.
-  IF NOT SELF.ZipApi.WriteFile(hFile, Dir, NewSize, Written) OR Written <> NewSize THEN EXIT.
-  IF NOT SELF.ZipApi.TruncateFile(hFile) THEN EXIT.
-  Removed = TRUE
+  ! If the change fails halfway, what it wrote over is put back: the ZIP can still be read then
+  Old &= NEW STRING(NewSize)
+  IF Old &= NULL THEN EXIT.
+  IF NOT SELF.ReadAt(hFile, EntryPos, Old) THEN EXIT.
+  IF SELF.WriteAt(hFile, EntryPos, Dir, NewSize)
+    IF SELF.ZipApi.TruncateFile(hFile) THEN Removed = TRUE.
+  END
+  IF NOT Removed
+    IF NOT SELF.WriteAt(hFile, EntryPos, Old, NewSize)
+      SELF.Trace('RemoveLastEntry: the original data could not be put back')
+    END
+  END
 
 !--------------------------------------------------------------------
 ! ReadEnd - Reads the end record of a ZIP, and the Zip64 one if there is one
@@ -500,6 +509,14 @@ Got           ULONG
   IF NOT SELF.ZipApi.SeekFile(hFile, Position) THEN RETURN FALSE.
   IF SELF.ZipApi.ReadFile(hFile, Buf, SIZE(Buf), Got, CZ_NULL) = 0 THEN RETURN FALSE.
   RETURN CHOOSE(Got = SIZE(Buf), TRUE, FALSE)
+
+! Writes the first Size bytes of Buf at a position in the file. TRUE if everything was written
+ZipWriterClass.WriteAt PROCEDURE(LONG hFile, REAL Position, *STRING Buf, LONG Size)
+Written       ULONG
+  CODE
+  IF NOT SELF.ZipApi.SeekFile(hFile, Position) THEN RETURN FALSE.
+  IF NOT SELF.ZipApi.WriteFile(hFile, Buf, Size, Written) THEN RETURN FALSE.
+  RETURN CHOOSE(Written = Size, TRUE, FALSE)
 
 ! Reads a number of 2, 4 or 8 bytes, lowest byte first. A REAL holds every file position exactly
 ZipWriterClass.GetNumber PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes)

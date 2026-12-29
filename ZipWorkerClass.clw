@@ -331,6 +331,12 @@ ZipWorkerClass.ReadFileToBuffer    PROCEDURE(STRING FileName, *STRING BufRef, UL
   ! Delegate to Writer class
   RETURN Self.Writer.ReadFileToBuffer(FileName, BufRef, MaxSize, OutSize, OutCrc)
 
+! TRUE if the operation is cancelled
+ZipWorkerClass.Stopping    PROCEDURE()
+  CODE
+  IF SELF.CancelFlag &= NULL THEN RETURN FALSE.
+  RETURN CHOOSE(SELF.CancelFlag <> 0, TRUE, FALSE)
+
 !--------------------------------------------------------------------
 ! Trace - Outputs debug messages if debug mode is enabled
 !

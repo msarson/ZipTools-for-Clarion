@@ -73,7 +73,7 @@
               cz_SetFilePointerEx(LONG hFile, ULONG lDistanceLow, LONG lDistanceHigh, LONG lpNewPosition, ULONG dwMoveMethod),BOOL,PASCAL,RAW,NAME('SetFilePointerEx')
               cz_SetEndOfFile(LONG hFile),BOOL,PASCAL,RAW,NAME('SetEndOfFile')
               cz_GetFileInformationByHandle(LONG hFile, LONG lpFileInformation),BOOL,PASCAL,RAW,NAME('GetFileInformationByHandle')
-              cz_GetFileTime(LONG hFile,LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
+              cz_GetFileTime(LONG hFile, LONG lpCreationTime, LONG lpLastAccessTime, LONG lpLastWriteTime),BOOL,PASCAL,RAW,NAME('GetFileTime')
               cz_SystemTimeToTzSpecificLocalTime(LONG lpTimeZone, LONG lpUniversalTime, LONG lpLocalTime),BOOL,PASCAL,RAW,NAME('SystemTimeToTzSpecificLocalTime')
               cz_GetFileAttributes(*CSTRING lpFileName),LONG,PASCAL,RAW,NAME('GetFileAttributesA')
               cz_ReplaceFile(*CSTRING lpReplacedFileName, *CSTRING lpReplacementFileName, *CSTRING lpBackupFileName, ULONG dwReplaceFlags, LONG lpExclude, LONG lpReserved),BOOL,PASCAL,RAW,NAME('ReplaceFileA')

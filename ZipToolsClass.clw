@@ -302,7 +302,7 @@ Workers                     QUEUE                    ! this call's workers; neve
 Ref                           &ZipWorkerClass
 ThreadNo                      LONG
                             END
-WorkQueue                  QUEUE(ZipQueueType)      ! the records to store
+WorkQueue                   QUEUE(ZipQueueType)      ! the records to store
                             END
 Names                       QUEUE                    ! entry names already used in this call
 EntryName                     CSTRING(FILE:MaxFilePath + 2)
@@ -327,7 +327,8 @@ Window                      WINDOW('Zipping Files'),AT(,,218,88),CENTER,GRAY,FON
                             END
 TotalFileSize               ULONG
 ZipComment                  CSTRING(1001)            ! blank keeps the comment of a zip that is appended to
-FullPath                    CSTRING(FILE:MaxFilePath + 1) ! of the zip
+FullPath                    CSTRING(FILE:MaxFilePath + 1) ! of the zip: the current folder can change while this runs
+PathLength                  LONG,AUTO
 TempPath                    CSTRING(FILE:MaxFilePath + 1) ! written instead of an existing zip; blank if that is not done
 OldHandle                   LONG(CZ_INVALID_HANDLE_VALUE) ! the existing zip, kept open until it is replaced
 CanCancel                   BYTE(TRUE)
@@ -340,6 +341,7 @@ FirstPos                    REAL(-1)                 ! where files are added to 
 CutFile                     CSTRING(FILE:MaxFilePath + 1) ! its entry was cut short by a cancel
 WriteFailed                 BYTE
 CloseFailed                 BYTE
+WorkerMissing               BYTE                     ! a worker did not run, so its files are not in the zip
   CODE
   SELF.CancelRequest = FALSE                         ! an earlier request does not count
   SELF.LastAsked = 0
@@ -373,10 +375,15 @@ CloseFailed                 BYTE
     IF zipPath
       FileUtility.CreateDirectoriesFromPath(zipPath)
     END
-    
+
 
   END
-  IF EXISTS(FileToZip)
+  PathLength = SELF.ZipApi.GetFullPathName(FileToZip, FullPath)
+  IF PathLength = 0 OR PathLength >= SIZE(FullPath)
+    FullPath  = FileToZip
+    CanCancel = FALSE                                ! what is deleted or replaced at the end must be certain
+  END
+  IF EXISTS(FullPath)
     Self.Trace('CreateZipFile: File already exists: ' & FileToZip & ' Overwrite=' & Self.Options.OverWrite) 
 
     CASE Self.Options.Overwrite
@@ -406,7 +413,7 @@ CloseFailed                 BYTE
       AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     END
     IF AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
-      FirstPos = SELF.Writer.FindDirectory(FileToZip)
+      FirstPos = SELF.Writer.FindDirectory(FullPath)
       IF FirstPos < 0 THEN CanCancel = FALSE.        ! an entry that is cut short could not be taken out again
     ELSE
       DO PrepareReplace
@@ -417,12 +424,12 @@ CloseFailed                 BYTE
   IF TempPath
     zipFH = SELF.ZipApi.zipOpen(TempPath, AppendMode)
   ELSE
-    zipFH = SELF.ZipApi.zipOpen(FileToZip, AppendMode)
+    zipFH = SELF.ZipApi.zipOpen(FullPath, AppendMode)
   END
   IF zipFH = 0 AND AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     ! The existing file has not been changed. Tell a file that cannot be opened
     ! for writing (locked, read-only) from one that is not a valid zip.
-    FileHandle = SELF.ZipApi.CreateFile(FileToZip, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
+    FileHandle = SELF.ZipApi.CreateFile(FullPath, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
     IF FileHandle = CZ_INVALID_HANDLE_VALUE
       Self.Errors.SetError('CreateZipFile: cannot open existing zip to append', CZ_ZIP_ERR_FILE_OPEN)
     ELSE
@@ -453,10 +460,6 @@ CloseFailed                 BYTE
   FileCount = 0
 
   LOOP i = 1 TO RECORDS(FileQueue)
-    IF CanCancel AND SELF.CheckCancel()
-      Cancelled = TRUE
-      BREAK
-    END
     GET(FileQueue, i)
     WorkQueue = FileQueue
     WorkQueue.IsFolder = CHOOSE(FileQueue.IsFolder = 1, 1, 0)     ! any other value is a file, for every later step
@@ -470,6 +473,7 @@ CloseFailed                 BYTE
     ! Compared without case, because Windows cannot extract both a.txt and A.TXT. The first
     ! record with a name claims it, even if its file then cannot be opened
     Names.EntryName = Self.StringUtils.GetEntryName(WorkQueue.ZipFileName, WorkQueue.BaseFolder, WorkQueue.IsFolder)
+    IF WorkQueue.IsFolder = 1 AND Names.EntryName = '' THEN CYCLE.   ! the base folder itself: nothing to store
     Self.ZipApi.UpperCase(Names.EntryName)
     GET(Names, Names.EntryName)
     IF NOT ERRORCODE()
@@ -479,6 +483,10 @@ CloseFailed                 BYTE
         IF DuplicateCount = 1 THEN DuplicateFile = FileQueue.ZipFileName.
       END
       CYCLE
+    END
+    IF CanCancel AND SELF.CheckCancel()              ! only here, where there is something to store
+      Cancelled = TRUE
+      BREAK
     END
     ADD(Names, Names.EntryName)
     ADD(WorkQueue)
@@ -502,8 +510,10 @@ CloseFailed                 BYTE
   IF NOT Cancelled THEN DO RunWorkers.
 
   ErrorCount += StartErrors
-  IF RECORDS(Workers) = 0 AND StartErrors = 0        ! the window never opened
+  IF StartErrors > 0 THEN WorkerMissing = TRUE.
+  IF RECORDS(Workers) = 0 AND StartErrors = 0 AND NOT StartStopped   ! the window never opened
     ErrorCount += 1
+    WorkerMissing = TRUE
   END
   IF StartStopped AND AssignedCount < RECORDS(WorkQueue) THEN Cancelled = TRUE.
   DO CollectErrors
@@ -625,6 +635,7 @@ RunWorkers ROUTINE
       SELF.ZipApi.Sleep(1)
     END
     ErrorCount += td.ErrorCount
+    IF NOT td.Ran THEN WorkerMissing = TRUE.
     IF td.Stopped THEN Cancelled = TRUE.
     IF td.CutFile THEN CutFile = td.CutFile.
     IF NOT td.Writer &= NULL
@@ -704,9 +715,8 @@ PrepareReplace ROUTINE
 Attributes  LONG,AUTO
 Handle      LONG,AUTO
   CODE
+  IF NOT CanCancel THEN EXIT.                        ! the full path is not known
   CanCancel = FALSE
-  Handle = SELF.ZipApi.GetFullPathName(FileToZip, FullPath)
-  IF Handle = 0 OR Handle >= SIZE(FullPath) THEN EXIT.
   Attributes = SELF.ZipApi.GetFileAttributes(FullPath)
   IF Attributes = -1 OR BAND(Attributes, CZ_FILE_ATTRIBUTE_REPARSE_POINT + CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0 THEN EXIT.
   OldHandle = SELF.ZipApi.CreateFile(FullPath, BOR(CZ_GENERIC_WRITE, CZ_DELETE_ACCESS), CZ_FILE_SHARE_READ_WRITE,,CZ_OPEN_EXISTING, 0, CZ_NULL)
@@ -738,19 +748,29 @@ DropTempFile ROUTINE
     TempPath = ''
   END
 
-! Puts the new zip in place of the existing one, unless it is not a usable zip
+! Puts the new zip in place of the existing one, unless it is not a usable zip. A file
+! that could not be opened does not prevent that: the error tells that it is missing
 ReplaceOldZip ROUTINE
   DO ReleaseOldZip
   IF WriteFailed                                     ! the disk is full, for example
     Self.Errors.SetError('CreateZipFile: writing failed, the existing zip is kept', CZ_ZIP_ERR_FILE_WRITE)
     Self.ErrorFile = FileToZip
-  ELSIF NOT CloseFailed
-    IF SELF.Reader.MoveIntoPlace(TempPath, FullPath, 1)              ! 1 = replace
-      EXIT
-    END
+  ELSIF CloseFailed OR Self.Errors.GetErrorCode() = CZ_ZIP_ERR_INCOMPLETE
+    Self.Trace('CreateZipFile: the new zip is not complete, the existing zip is kept')
+  ELSIF WorkerMissing
+    Self.Errors.SetError('CreateZipFile: a worker did not run, the existing zip is kept', CZ_ZIP_ERR_CREATE)
+    Self.ErrorFile = FileToZip
+  ELSE
+    IF SELF.Reader.MoveIntoPlace(TempPath, FullPath, UZ_MOVEFILE_REPLACE) THEN EXIT.
     ErrorCount += 1
     Self.Errors.SetError('CreateZipFile: the existing zip could not be replaced', CZ_ZIP_ERR_FILE_WRITE)
     Self.ErrorFile = FileToZip
+    IF SELF.Reader.MovedOldFile
+      ! The existing zip now has this name, and could not get its own name back. Keep both files
+      Self.ErrorFile = SELF.Reader.MovedOldFile
+      Self.Trace('CreateZipFile: the new zip is [' & TempPath & ']')
+      EXIT
+    END
   END
   DO DropTempFile
 
@@ -768,15 +788,19 @@ Clean       BYTE(FALSE)
     IF CloseFailed
       Self.Errors.SetError('CreateZipFile: zipClose failed after a cancel', CZ_ZIP_ERR_FILE_CLOSE)
       Self.ErrorFile = ''
-    ELSIF CutFile AND NOT SELF.Writer.RemoveLastEntry(FileToZip, FirstPos)
-      Self.Errors.SetError('CreateZipFile: cancelled, but an incomplete entry is left', CZ_ZIP_ERR_INCOMPLETE)
-      Self.ErrorFile = CutFile
-    ELSIF Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_INCOMPLETE        ! an earlier file can have failed halfway
-      Clean = TRUE
+    ELSE
+      IF CutFile
+        IF NOT SELF.Writer.RemoveLastEntry(FullPath, FirstPos)
+          Self.Errors.SetError('CreateZipFile: cancelled, but an incomplete entry is left', CZ_ZIP_ERR_INCOMPLETE)
+          Self.ErrorFile = CutFile
+        END
+      END
+      ! An earlier file can also have failed halfway
+      IF Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_INCOMPLETE THEN Clean = TRUE.
     END
   ELSE
     LOOP Tries = 1 TO 10                             ! a virus scanner can have it open for a moment
-      IF SELF.ZipApi.DeleteFile(FileToZip) THEN Clean = TRUE ; BREAK.
+      IF SELF.ZipApi.DeleteFile(FullPath) THEN Clean = TRUE ; BREAK.
       SELF.ZipApi.Sleep(50)
     END
     IF NOT Clean
@@ -1014,7 +1038,8 @@ FileExt                CSTRING(10)  ! For storing file extension
     ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
     RETURN
   END
-  
+  ThreadContext.Ran = TRUE
+
   ! Record thread start time
   ThreadContext.StartTime = CLOCK()
   ThreadContext.Trace('Thread ' & ThreadNum & ' starting at ' & FORMAT(ThreadContext.StartTime, @T8))
@@ -1034,11 +1059,9 @@ FileExt                CSTRING(10)  ! For storing file extension
   ThreadContext.Writer.Options = ThreadContext.Options
   ThreadContext.Writer.CancelFlag &= ThreadContext.CancelFlag
   LOOP i = 1 TO RecordQueueCount
-    IF NOT ThreadContext.CancelFlag &= NULL
-      IF ThreadContext.CancelFlag <> 0
-        ThreadContext.Stopped = TRUE
-        BREAK
-      END
+    IF ThreadContext.Stopping()
+      ThreadContext.Stopped = TRUE
+      BREAK
     END
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
@@ -1115,7 +1138,6 @@ FileExt                CSTRING(10)  ! For storing file extension
    ! Relative path. CreateZipFile has put the base folder to use in the record
    RelativePath = ThreadContext.StringUtils.GetEntryName(ThreadContext.FileQueue.ZipFileName, |
      ThreadContext.FileQueue.BaseFolder, ThreadContext.FileQueue.IsFolder)
-   IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
 
    ! The zip is locked inside AddFileToZip
    IF ThreadContext.FileQueue.IsFolder = 1
@@ -1126,9 +1148,7 @@ FileExt                CSTRING(10)  ! For storing file extension
        FileHandle, FileSize, ThreadContext.CompBuf, ThreadContext.ZipMutex, UseStoreMethod)
    END
    DO CloseSource
-   IF Result = CZ_ZIP_ERR_INCOMPLETE AND NOT ThreadContext.CancelFlag &= NULL
-     IF ThreadContext.CancelFlag <> 0 THEN ThreadContext.Stopped = TRUE.     ! the cancel can be the reason
-   END
+   IF Result = CZ_ZIP_ERR_INCOMPLETE AND ThreadContext.Stopping() THEN ThreadContext.Stopped = TRUE.   ! the cancel can be the reason
    IF Result = CZ_ZIP_ERR_CANCELLED
      ThreadContext.Stopped = TRUE
      IF ThreadContext.Writer.EntryCut THEN ThreadContext.CutFile = ThreadContext.FileQueue.ZipFileName.

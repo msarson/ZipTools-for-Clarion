@@ -91,6 +91,7 @@ CZ_FILE_READ_ATTRIBUTES      EQUATE(80h)        ! Access right: read dates and a
 CZ_FILE_SHARE_READ_WRITE     EQUATE(3h)         ! Share for reading and writing, not for deleting
 CZ_FILE_SHARE_ALL            EQUATE(7h)         ! Share for reading, writing and deleting
 CZ_FILE_FLAG_BACKUP_SEMANTICS EQUATE(2000000h)  ! Needed to open a folder
+UZ_MOVEFILE_REPLACE          EQUATE(1)          ! MoveFileEx: replace an existing file
 
 !*************************************************************************
 ! Limits used when files are added

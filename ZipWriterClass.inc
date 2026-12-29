@@ -51,6 +51,7 @@ FindDirectory           PROCEDURE(*CSTRING ZipPath),REAL
 RemoveLastEntry         PROCEDURE(*CSTRING ZipPath, REAL FirstPos),BYTE
 ReadEnd                 PROCEDURE(LONG hFile, *ZipEndType ZipEnd),BYTE,PRIVATE
 ReadAt                  PROCEDURE(LONG hFile, REAL Position, *STRING Buf),BYTE,PRIVATE
+WriteAt                 PROCEDURE(LONG hFile, REAL Position, *STRING Buf, LONG Size),BYTE,PRIVATE
 GetNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes),REAL,PRIVATE
 PutNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes, REAL Value),PRIVATE
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>),LONG,VIRTUAL
