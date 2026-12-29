@@ -1005,8 +1005,9 @@ i                           LONG,AUTO
    ! Go to the next file in the ZIP
     Result = SELF.ZipApi.unzGoToNextFile(unzFH)
   END
- ! Anything but the end of the list means that the archive is damaged
-  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST AND Self.Errors.GetErrorCode() = CZ_ZIP_OK
+ ! Anything but the end of the list means that the archive is damaged. That is
+ ! worse than a name that is too long, but an entry error is already the cause
+  IF Result <> CZ_Z_OK AND Result <> CZ_END_OF_LIST AND Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_EXTRACT
     Self.Errors.SetError('GetZipContents: Error reading the list of files', Result)
   END
  
