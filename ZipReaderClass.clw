@@ -85,7 +85,15 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
     OF EVENT:OpenWindow
       OutputDir = CLIP(Self.UnzipOptions.OutputFolder)
       ! Use StringUtils to ensure trailing slash
-      OutputDir = SELF.StringUtils.EnsureTrailingSlash(OutputDir)
+      FilePath = SELF.StringUtils.EnsureTrailingSlash(OutputDir)
+      ! Work with the full path, so every entry can be checked against it
+      Result = SELF.ZipApi.GetFullPathName(FilePath, OutputDir)
+      IF FilePath = '' OR Result = 0 OR Result >= SIZE(OutputDir)
+        Self.Errors.SetError('ExtractZipFile: Output folder is blank or not valid [' & FilePath & ']', CZ_ZIP_ERR_INVALID_PARAMETER)
+        ClosingWindow = 1
+        POST(EVENT:CloseWindow)
+        CYCLE
+      END
 
       csZipName = CLIP(Self.UnzipOptions.ZipName)
       unzFH = SELF.ZipApi.unzOpen(csZipName)
@@ -132,8 +140,11 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
         CLEAR(FileInfo)
         Result = SELF.ZipApi.unzGetCurrentFileInfo(unzFH, FileInfo, FileName, SIZE(FileName), CZ_NULL, CZ_NULL, CZ_NULL, CZ_NULL)
         IF Result = CZ_Z_OK
-          IF FileName
-            FilePath = OutputDir & FileName
+          IF FileInfo.size_filename <> 0 AND NOT SELF.GetEntryTarget(OutputDir, FileName, FileInfo.size_filename, FilePath)
+            Self.Errors.SetError('ExtractZipFile: Unsafe or invalid entry name refused [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
+            ClosingWindow = 1
+            POST(EVENT:CloseWindow)
+          ELSIF FileName
             Self.Trace('ExtractZipFile: Processing [' & CLIP(FileName) & ']')
 
             IF FileName[LEN(CLIP(FileName))] = '/' OR FileName[LEN(CLIP(FileName))] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0
@@ -282,6 +293,77 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
   Self.Trace('ExtractZipFile: End with return value ' & ReturnValue)
 
   RETURN ReturnValue
+
+!--------------------------------------------------------------------
+! GetEntryTarget - Works out where a ZIP entry may be written
+!
+! Entry names come from the archive and cannot be trusted. A name that could
+! leave the output folder, or that Windows would open as something else
+! (device, stream, name with trailing dots or spaces), is refused as it is.
+! It is never changed into another name.
+!
+! Parameters:
+!   OutputDir - Full path of the output folder, with a trailing backslash
+!   EntryName - Entry name from the archive
+!   NameSize  - Length of the entry name according to the archive
+!   FilePath  - Receives the full path to write to
+!
+! Returns:
+!   TRUE if the entry is safe to extract, FALSE if it must be refused
+!--------------------------------------------------------------------
+ZipReaderClass.GetEntryTarget PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, ULONG NameSize, *CSTRING FilePath)
+RawPath           CSTRING(FILE:MaxFilePath+1)
+PartName          STRING(FILE:MaxFilePath)
+NameLen           LONG,AUTO
+PartStart         LONG(1)
+DotPos            LONG,AUTO
+Result            LONG,AUTO
+i                 LONG,AUTO
+  CODE
+  FilePath = ''
+  NameLen = LEN(EntryName)
+  ! A different length means the name contains a null character
+  IF NameLen = 0 OR NameLen <> NameSize THEN RETURN FALSE.
+  ! Windows cannot open longer paths, and a truncated one is another file
+  IF LEN(OutputDir) + NameLen >= FILE:MaxFilePath THEN RETURN FALSE.
+
+  LOOP i = 1 TO NameLen + 1
+    IF i > NameLen OR EntryName[i] = '\' OR EntryName[i] = '/'
+      IF i = 1 THEN RETURN FALSE.                  ! Rooted or network path
+      IF i > PartStart
+        ! Also covers '.' and '..'
+        IF EntryName[i-1] = '.' OR EntryName[i-1] = ' ' THEN RETURN FALSE.
+
+        ! Device names are reserved with any extension
+        PartName = UPPER(EntryName[PartStart : i-1])
+        DotPos = INSTRING('.', PartName, 1, 1)
+        IF DotPos THEN PartName = SUB(PartName, 1, DotPos-1).
+        CASE PartName
+        OF 'CON' OROF 'PRN' OROF 'AUX' OROF 'NUL' OROF 'CONIN$' OROF 'CONOUT$' OROF 'CLOCK$'
+          RETURN FALSE
+        END
+        IF (PartName[1:3] = 'COM' OR PartName[1:3] = 'LPT') AND PartName[5 : SIZE(PartName)] = ''
+          ! Windows also accepts superscript 1, 2 and 3
+          IF INSTRING(PartName[4], '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
+        END
+      END
+      PartStart = i + 1
+    ELSIF VAL(EntryName[i]) < 32 OR INSTRING(EntryName[i], ':*?"<<>|', 1, 1)
+      RETURN FALSE                                 ! Drive, stream or invalid character
+    END
+  END
+
+  ! Second check: let Windows resolve the path and make sure it is still
+  ! inside the output folder
+  RawPath = OutputDir & EntryName
+  Result = SELF.ZipApi.GetFullPathName(RawPath, FilePath)
+  IF Result <= LEN(OutputDir) OR Result >= SIZE(FilePath) OR |
+     UPPER(SUB(FilePath, 1, LEN(OutputDir))) <> UPPER(OutputDir)
+    FilePath = ''
+    RETURN FALSE
+  END
+  RETURN TRUE
+
 ZipReaderClass.GetZipTotalSize PROCEDURE(*STRING ZipFileName)
 unzFH                       LONG
 FileName                    CSTRING(FILE:MaxFilePath+1)

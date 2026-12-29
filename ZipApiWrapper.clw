@@ -56,6 +56,7 @@
               cz_GetLastError(),ULONG,PASCAL,RAW,NAME('GetLastError')
               cz_CreateDirectory(LONG lpPathName, LONG lpSecurityAttributes),BOOL,PASCAL,RAW,NAME('CreateDirectoryA')
               cz_DeleteFile(*CSTRING lpFileName),BOOL,PROC,PASCAL,RAW,NAME('DeleteFileA')
+              cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
               cz_ODS(*CSTRING lpOutputString),RAW,PASCAL,NAME('OutputDebugStringA')
               cz_WaitForThread(LONG ThreadID),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
@@ -525,6 +526,11 @@ ZipApiWrapper.CreateDirectory PROCEDURE(*CSTRING lpPathName)
 ZipApiWrapper.DeleteFile  PROCEDURE(*CSTRING lpFileName)
   CODE
   RETURN cz_DeleteFile(lpFileName)
+
+! Returns the full path length; 0 or a value >= SIZE(lpBuffer) means failure
+ZipApiWrapper.GetFullPathName PROCEDURE(*CSTRING lpFileName, *CSTRING lpBuffer)
+  CODE
+  RETURN cz_GetFullPathName(lpFileName, SIZE(lpBuffer), lpBuffer, CZ_NULL)
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG
