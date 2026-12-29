@@ -134,6 +134,7 @@ BasePath                        CSTRING(File:MaxFilePath + 1)
 Pos                             LONG,AUTO
 
   CODE
+  IF FolderPath = '' THEN RETURN.  ! No folder: leave FileQueue and BaseFolder as they are
   IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
     FolderPath = CLIP(FolderPath) & '\'
   END
