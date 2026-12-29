@@ -44,6 +44,7 @@ GetZipTotalSize  PROCEDURE(*STRING ZipFileName),LONG  ! Get total uncompressed s
 GetZipTotalBytes PROCEDURE(*STRING ZipFileName),REAL  ! Get total uncompressed size of ZIP contents, any size
 
 ! Extraction helpers
+OpenErrorCode    PROCEDURE(),LONG,PRIVATE
 GetEntryInfo     PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING EntryName),LONG,PRIVATE
 GetEntryTarget   PROCEDURE(*CSTRING OutputDir, *CSTRING EntryName, *CSTRING FilePath),BYTE,PRIVATE
 CreateTempFile   PROCEDURE(*CSTRING FilePath, *CSTRING TempPath),LONG,PRIVATE

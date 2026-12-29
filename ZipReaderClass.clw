@@ -113,7 +113,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
       csZipName = CLIP(Self.UnzipOptions.ZipName)
       unzFH = SELF.ZipApi.unzOpen(csZipName)
       IF unzFH <= 0
-        Self.Errors.SetError('ExtractZipFile: Failed to open ZIP [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
+        Self.Errors.SetError('ExtractZipFile: Failed to open ZIP [' & csZipName & ']', SELF.OpenErrorCode())
         ClosingWindow = 1
         POST(EVENT:CloseWindow)
       ELSE
@@ -356,6 +356,14 @@ Window            WINDOW('Extracting Files'),AT(,,218,72),CENTER,GRAY,FONT('Sego
   Self.Trace('ExtractZipFile: End with return value ' & ReturnValue)
 
   RETURN ReturnValue
+
+!--------------------------------------------------------------------
+! OpenErrorCode - Returns the reason why unzOpen failed: the zlib DLLs or the file
+!--------------------------------------------------------------------
+ZipReaderClass.OpenErrorCode PROCEDURE()
+  CODE
+  IF SELF.ZipApi.LoadLibs() <> LEVEL:Benign THEN RETURN CZ_ZIP_ERR_DLL.
+  RETURN CZ_ZIP_ERR_FILE_OPEN
 
 !--------------------------------------------------------------------
 ! GetEntryInfo - Gets the information and the name of the current entry
@@ -678,7 +686,7 @@ FileHandle                  LONG
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipTotalBytes: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
+    Self.Errors.SetError('GetZipTotalBytes: Failed to open ZIP file: [' & csZipName & ']', SELF.OpenErrorCode())
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
@@ -779,7 +787,7 @@ FileInfo  LIKE(UnzipFileInfoType)
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipFileCount: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
+    Self.Errors.SetError('GetZipFileCount: Failed to open ZIP file: [' & csZipName & ']', SELF.OpenErrorCode())
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
@@ -893,7 +901,7 @@ i                           LONG,AUTO
   unzFH = SELF.ZipApi.unzOpen(csZipName)
   IF unzFH <= 0
     LastError = SELF.ZipApi.GetLastError()
-    Self.Errors.SetError('GetZipContents: Failed to open ZIP file: [' & csZipName & ']', CHOOSE(SELF.ZipApi.LoadLibs() = LEVEL:Benign, CZ_ZIP_ERR_FILE_OPEN, CZ_ZIP_ERR_DLL))
+    Self.Errors.SetError('GetZipContents: Failed to open ZIP file: [' & csZipName & ']', SELF.OpenErrorCode())
    
    ! Check if the file exists
     FileHandle = SELF.ZipApi.CreateFile(csZipName, CZ_GENERIC_READ, CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)

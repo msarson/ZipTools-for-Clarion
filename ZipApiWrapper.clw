@@ -164,7 +164,11 @@ ZipApiWrapper.Destruct    PROCEDURE()
   ! Nothing to clean up
 
 !--------------------------------------------------------------------
-! LoadLibs - Loads both DLLs and binds their functions, once per process
+! LoadLibs - Loads the DLLs and binds their functions, once per process
+!
+! zlib1.dll is optional: some versions of zlibwapi.dll, such as the one that
+! comes with StringTheory, have the core functions too. The one shipped with
+! this library does not, and needs zlib1.dll.
 !
 ! After a failure nothing stays loaded, so the next call starts again.
 !
@@ -174,6 +178,7 @@ ZipApiWrapper.Destruct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
 Result    LONG
+CoreResult    LONG,AUTO
 DllName   CSTRING(20)
 
   CODE
@@ -192,7 +197,7 @@ DllName   CSTRING(20)
 
   hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
   hZlib1    = Self.LoadOneLib('zlib1.dll')
-  Result = CHOOSE(hZlibWapi <> 0 AND hZlib1 <> 0, LEVEL:Benign, LEVEL:Notify)
+  Result = CHOOSE(hZlibWapi <> 0, LEVEL:Benign, LEVEL:Notify)
   IF Result = LEVEL:Benign
     DO BindAll
   END
@@ -204,7 +209,7 @@ DllName   CSTRING(20)
     IF hZlib1 THEN cz_FreeLibrary(hZlib1).
     hZlibWapi = 0
     hZlib1 = 0
-    Self.SetError('LoadLibs: zlibwapi.dll or zlib1.dll is missing or cannot be used', CZ_ZIP_ERR_DLL)
+    Self.SetError('LoadLibs: zlibwapi.dll or a zlib function is missing', CZ_ZIP_ERR_DLL)
   END
   BindLock.Release()
   RETURN Result
@@ -239,7 +244,19 @@ BindAll ROUTINE
   Result = Self.BindFunc(fp_unzReadCurrentFile,       hZlibWapi, 'unzReadCurrentFile', Result)
   Result = Self.BindFunc(fp_unzCloseCurrentFile,      hZlibWapi, 'unzCloseCurrentFile', Result)
 
-  ! ---------------- CORE ZLIB API (zlib1.dll; zlibwapi.dll only if a function is not there)
+  ! ---------------- CORE ZLIB API (prefer zlib1.dll, fallback to zlibwapi.dll)
+  ! All from the same DLL: a stream made by one must not be used by the other
+  IF hZlib1 <> 0
+    CoreResult = LEVEL:Benign
+    CoreResult = Self.BindFunc(fp_deflateInit2_, hZlib1, 'deflateInit2_', CoreResult)
+    CoreResult = Self.BindFunc(fp_deflate,       hZlib1, 'deflate',       CoreResult)
+    CoreResult = Self.BindFunc(fp_deflateEnd,    hZlib1, 'deflateEnd',    CoreResult)
+    CoreResult = Self.BindFunc(fp_crc32,         hZlib1, 'crc32',         CoreResult)
+    IF CoreResult <> LEVEL:Benign
+      cz_FreeLibrary(hZlib1)
+      hZlib1 = 0
+    END
+  END
   Result = Self.BindCoreFunc(fp_deflateInit2_, hZlib1, hZlibWapi, 'deflateInit2_', Result)
   Result = Self.BindCoreFunc(fp_deflate,       hZlib1, hZlibWapi, 'deflate',       Result)
   Result = Self.BindCoreFunc(fp_deflateEnd,    hZlib1, hZlibWapi, 'deflateEnd',    Result)

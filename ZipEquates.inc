@@ -105,7 +105,7 @@ CZ_ZIP_ERR_INVALID_PARAMETER   EQUATE(-209)   ! Invalid parameter
 CZ_ZIP_ERR_FILE_EXISTS2        EQUATE(-210)   ! File exists and user chose not to overwrite
 CZ_ZIP_ERR_INTERNAL            EQUATE(-211)   ! Internal error in compression process
 CZ_ZIP_ERR_TOO_LARGE           EQUATE(-212)   ! Size does not fit in the return value
-CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll or zlib1.dll is missing or cannot be used
+CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll cannot be used, or a function is in neither zlib DLL
 CZ_ZIP_ERR_NAME                EQUATE(-214)   ! File name cannot be converted between code pages
 
 !*************************************************************************
