@@ -24,6 +24,7 @@ StringUtils      &ZipStringUtilsClass  ! Reference to the string utilities class
 ZipCompBuf       &STRING         ! Fixed-size buffer for compressed data
 ZipCompCap       ULONG           ! Capacity of compressed buffer (fixed at initialization)
 Options          LIKE(ZipOptionsType)
+CompressionLevel LONG            ! Deflate level (1-9) for the next entry; not used when the entry is stored
 
 ! Constructor and Destructor
 Construct        PROCEDURE()

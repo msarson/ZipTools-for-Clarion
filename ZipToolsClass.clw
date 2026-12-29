@@ -765,57 +765,6 @@ FileExt                 CSTRING(10)  ! For storing file extension
     CompSize = 0
     Crc = 0
     
-    !---------------------------------------------------------------------------
-    ! Adaptive Compression Strategy
-    !
-    ! Rules:
-    ! 1. If file extension is one of the already-compressed formats ? use STORE method (no compression)
-    ! 2. If file is <1 KB ? use STORE method
-    ! 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG ? use level 9 (maximum compression)
-    ! 4. If file size is >50 MB and extension is EXE, DLL, BIN ? use level 1 (fastest)
-    ! 5. Otherwise ? use level 6 (balanced default)
-    !---------------------------------------------------------------------------
-    
-    ! Get file extension using StringUtils
-    FileExt = ThreadContext.StringUtils.GetFileExtension(ThreadContext.FileQueue.ZipFileName)
-    
-    ! Default compression level (balanced)
-    CompressionLevel = CZ_Z_DEFAULT_LEVEL  ! Level 6
-    
-    ! Rule 1: Check if file is already compressed based on extension
-    UseStoreMethod = FALSE
-    CASE FileExt
-         OF   'PNG'  OROF 'JPG' OROF 'JPEG' OROF 'GIF' 
-         OROF 'ZIP'  OROF 'RAR' OROF 'MP3'  OROF 'MP4' 
-         OROF 'PACK' OROF 'JAR' OROF 'APK'  OROF 'AAC' 
-         OROF 'WEBP' OROF 'PDF' OROF 'DOCX' OROF 'XLSX' 
-         OROF 'PPTX' OROF 'OGG' OROF '7Z'   OROF 'BZ2' 
-         OROF 'GZ'   OROF 'TGZ' OROF 'EPUB' OROF 'MOBI'
-      UseStoreMethod = TRUE  ! Use STORE method (no compression) for already compressed files
-      ThreadContext.Trace('CreateZipFile: Using STORE method for already compressed file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 2: Check file size - if very small (under 1KB), use STORE method
-    IF NOT UseStoreMethod AND ThreadContext.FileQueue.uncompressed_size < 1024
-      UseStoreMethod = TRUE  ! Use STORE method for very small files
-      ThreadContext.Trace('CreateZipFile: Using STORE method for small file (<<1KB): ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 3: Highly compressible text formats - use maximum compression
-    IF NOT UseStoreMethod AND (FileExt = 'TXT' OR FileExt = 'XML' OR FileExt = 'HTML' OR |
-                              FileExt = 'CSS' OR FileExt = 'JS' OR FileExt = 'CSV' OR |
-                              FileExt = 'LOG')
-      CompressionLevel = CZ_Z_BEST_COMPRESSION  ! Level 9
-      ThreadContext.Trace('CreateZipFile: Using maximum compression (level 9) for text file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
-    ! Rule 4: Large binary files - use fastest compression
-    IF NOT UseStoreMethod AND ThreadContext.FileQueue.uncompressed_size > 52428800 AND |
-       (FileExt = 'EXE' OR FileExt = 'DLL' OR FileExt = 'BIN')
-      CompressionLevel = CZ_Z_BEST_SPEED  ! Level 1
-      ThreadContext.Trace('CreateZipFile: Using fastest compression (level 1) for large binary file: ' & ThreadContext.FileQueue.ZipFileName)
-    END
-    
     ThreadContext.Trace('CreateZipFile: Processing file ' & ThreadContext.FileQueue.ZipFileName)
     
     ! Calculate CRC and size for the file (same approach for both password and non-password)
@@ -859,8 +808,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
           ThreadContext.CompCap, |
           UncSize, Crc)
           
-        CompSize = UncSize  ! Set compressed size equal to uncompressed size
-        UseStoreMethod = FALSE  ! Don't use store method
+        CompSize = UncSize  ! The writer is given the uncompressed bytes and compresses them itself
+        DO ChooseCompression
       END
     END
     
@@ -939,3 +888,37 @@ FileExt                 CSTRING(10)  ! For storing file extension
  
  ThreadContext.Finished = TRUE            ! must be the last use of ThreadContext
  RETURN
+
+!---------------------------------------------------------------------------
+! Adaptive Compression Strategy. Uses the size of the opened file, because
+! the size in the queue is set by the caller and can be missing.
+!
+! Rules:
+! 1. If file extension is one of the already-compressed formats: use STORE method (no compression)
+! 2. If file is <1 KB: use STORE method
+! 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG: use level 9 (maximum compression)
+! 4. If file size is >50 MB and extension is EXE, DLL, BIN: use level 1 (fastest)
+! 5. Otherwise: use level 6 (balanced default)
+!---------------------------------------------------------------------------
+ChooseCompression ROUTINE
+  FileExt = ThreadContext.StringUtils.GetFileExtension(ThreadContext.FileQueue.ZipFileName)
+  UseStoreMethod = FALSE
+  CompressionLevel = CZ_Z_DEFAULT_LEVEL
+  CASE FileExt
+  OF   'PNG'  OROF 'JPG' OROF 'JPEG' OROF 'GIF'
+  OROF 'ZIP'  OROF 'RAR' OROF 'MP3'  OROF 'MP4'
+  OROF 'PACK' OROF 'JAR' OROF 'APK'  OROF 'AAC'
+  OROF 'WEBP' OROF 'PDF' OROF 'DOCX' OROF 'XLSX'
+  OROF 'PPTX' OROF 'OGG' OROF '7Z'   OROF 'BZ2'
+  OROF 'GZ'   OROF 'TGZ' OROF 'EPUB' OROF 'MOBI'
+    UseStoreMethod = TRUE
+  OF   'TXT'  OROF 'XML' OROF 'HTML' OROF 'CSS'
+  OROF 'JS'   OROF 'CSV' OROF 'LOG'
+    CompressionLevel = CZ_Z_BEST_COMPRESSION
+  OF   'EXE'  OROF 'DLL' OROF 'BIN'
+    IF FileSize > 52428800 THEN CompressionLevel = CZ_Z_BEST_SPEED.
+  END
+  IF FileSize < 1024 THEN UseStoreMethod = TRUE.
+  IF UseStoreMethod THEN CompressionLevel = CZ_Z_DEFAULT_LEVEL.    ! else the header flags would claim level 9
+  ThreadContext.Writer.CompressionLevel = CompressionLevel
+  ThreadContext.Trace('CreateZipFile: Store=' & UseStoreMethod & ' Level=' & CompressionLevel & ' for ' & ThreadContext.FileQueue.ZipFileName)

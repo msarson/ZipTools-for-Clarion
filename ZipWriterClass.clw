@@ -23,7 +23,8 @@ ZipWriterClass.Construct PROCEDURE()
   ! Initialize buffers with default capacity
   SELF.ZipCompBuf &= NEW STRING(4194304) ! 4MB initial capacity for better compression
   SELF.ZipCompCap = 4194304
-  
+  SELF.CompressionLevel = CZ_Z_DEFAULT_LEVEL
+
   Self.ZipApi &= NEW ZipApiWrapper
   Self.Errors &= NEW ZipErrorClass
   Self.StringUtils &= NEW ZipStringUtilsClass
@@ -111,17 +112,16 @@ Strategy      LONG                   ! Added for compression parameters
     ZipMutex.Wait()
   END
   
-  ! Use the adaptive compression level determined in ProcessFilesThread
-  ! Default to balanced compression (level 6)
+  ! CompressionLevel is set by ProcessFilesThread for each file
   IF HasPassword
     Result = SELF.ZipApi.zipOpenNewFileInZip3(ZipHandle, ZipEntryName, zipfi, |
       CNull,0, CNull,0, CNull, |
-      MethodToUse, CZ_Z_DEFAULT_LEVEL, 0, |  ! raw=0
+      MethodToUse, SELF.CompressionLevel, 0, |  ! raw=0
       WindowBits, MemLevel, Strategy, Self.Options.Password, CRC)
   ELSE
     Result = SELF.ZipApi.zipOpenNewFileInZip3(ZipHandle, ZipEntryName, zipfi, |
       CNull,0, CNull,0, CNull, |
-      MethodToUse, CZ_Z_DEFAULT_LEVEL, 0, |  ! raw=0
+      MethodToUse, SELF.CompressionLevel, 0, |  ! raw=0
       WindowBits, MemLevel, Strategy, CNull, 0)    ! No password
   END
 
