@@ -415,6 +415,9 @@ The wrapper also provides access to several Windows API functions for file opera
 - `GetCurrentDirectory`: Gets the current directory
 - `GetFileSize`, `GetFileSize64`: Gets the size of a file
 - `RewindFile`: Moves back to the start of a file
+- `SeekFile`: Moves to a position in a file
+- `TruncateFile`: Ends a file at the current position
+- `GetFileLinks`: Gets the number of hard links of an open file
 - `SetFileDosTime`, `GetFileDosTime`: Sets or gets the date and time of a file
 - `GetFileAttributes`, `GetFullPathName`: Gets the attributes or full path of a file
 - `ReplaceFile`, `MoveFileEx`: Replaces or moves a file

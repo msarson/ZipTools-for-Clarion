@@ -26,6 +26,9 @@ ZipCompCap       ULONG           ! Capacity of ZipCompBuf
 PieceCompBuf     &STRING,PRIVATE ! Compressed data of AddFileToZip, allocated when it is first needed
 Options          LIKE(ZipOptionsType)
 CompressionLevel LONG            ! Deflate level (1-9) for the next entry; not used when the entry is stored
+CancelFlag       &LONG           ! AddFileToZip stops when this is not 0. NULL if it cannot be cancelled
+EntryCut         BYTE            ! Set by AddFileToZip if it stopped halfway an entry, which is then in the ZIP
+WriteFailed      BYTE            ! Set by AddFileToZip if the ZIP could not be written, for example because the disk is full
 
 ! Constructor and Destructor
 Construct        PROCEDURE()
@@ -40,6 +43,17 @@ ReadFileToBuffer        PROCEDURE(STRING FileName, *STRING BufRef, ULONG MaxSize
 AddFileToZip            PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod),LONG,VIRTUAL
 ReadPiece               PROCEDURE(LONG hFile, *STRING ReadBuf, REAL Wanted, *ULONG BytesRead),LONG,PRIVATE
 CompressPiece           PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText),ULONG,PRIVATE
+WritePiece              PROCEDURE(LONG ZipHandle, LONG pBuf, ULONG Size),LONG,PRIVATE
+Stopping                PROCEDURE(),BYTE,PRIVATE
+
+! Changing the directory at the end of a ZIP that is not open
+FindDirectory           PROCEDURE(*CSTRING ZipPath),REAL
+RemoveLastEntry         PROCEDURE(*CSTRING ZipPath, REAL FirstPos),BYTE
+ReadEnd                 PROCEDURE(LONG hFile, *ZipEndType ZipEnd),BYTE,PRIVATE
+ReadAt                  PROCEDURE(LONG hFile, REAL Position, *STRING Buf),BYTE,PRIVATE
+WriteAt                 PROCEDURE(LONG hFile, REAL Position, *STRING Buf, LONG Size),BYTE,PRIVATE
+GetNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes),REAL,PRIVATE
+PutNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes, REAL Value),PRIVATE
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>),LONG,VIRTUAL
 
 ! Utility methods

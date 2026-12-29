@@ -154,6 +154,7 @@ The library uses two main options structures to control ZIP operations:
 - **Multi-threaded compression** for improved performance
 - **Password protection** for secure archives
 - **Progress reporting** with customizable UI
+- **Cancelling** with a button, from another thread or from your own code
 - **Adaptive compression** that optimizes based on file type
 - **Dynamic string handling** with the ZipStringUtilsClass for efficient path operations
 
@@ -189,6 +190,14 @@ The library uses an adaptive compression strategy that automatically selects the
 3. If file extension is TXT, XML, HTML, CSS, JS, CSV, LOG → use level 9 (maximum compression)
 4. If file is over 50 MB (52,428,800 bytes) and extension is EXE, DLL, BIN → use level 1 (fastest)
 5. Otherwise → use level 6 (balanced default)
+
+### Cancelling
+
+The progress window has a Cancel button, and Esc presses it. Set `MyZip.ShowCancelButton = FALSE` to leave it out. You can also call `MyZip.Cancel()` from another thread, or override `MyZip.IsCancelled`; both work without a progress window.
+
+`MyZip.GetErrorCode()` is then `CZ_ZIP_ERR_CANCELLED` (-215). A new ZIP is deleted, a ZIP that was being replaced stays as it was, and a ZIP that was added to keeps only complete files. When extracting, files that are already extracted stay. See [ZipToolsClass](docs/ZipToolsClass.md#cancelling).
+
+Replacing an existing ZIP needs disk space for the old and the new one together.
 
 ### Files and Names
 

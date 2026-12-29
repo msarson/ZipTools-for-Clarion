@@ -87,7 +87,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_FILE_CLOSE     ; ErrorString = 'Error closing file'
   OF CZ_ZIP_ERR_DUPLICATE      ; ErrorString = 'Two files would have the same name in the ZIP; only the first was added'
   OF CZ_ZIP_ERR_FILE_TOO_LARGE ; ErrorString = 'File is too large: this zlibwapi.dll cannot store files of 4 GB or more'
-  OF CZ_ZIP_ERR_INCOMPLETE     ; ErrorString = 'A file failed halfway; its entry in the ZIP is incomplete'
+  OF CZ_ZIP_ERR_INCOMPLETE     ; ErrorString = 'The ZIP is incomplete: a file in it failed halfway, or it was cancelled and could not be deleted'
   OF CZ_ZIP_ERR_FILE_OPEN2     ; ErrorString = 'Error opening file'
   OF CZ_ZIP_ERR_FILE_READ2     ; ErrorString = 'Error reading file'
   OF CZ_ZIP_ERR_FILE_WRITE2    ; ErrorString = 'Error writing file'
@@ -105,6 +105,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_DLL            ; ErrorString = 'zlibwapi.dll is missing, or a zlib function was not found'
   OF CZ_ZIP_ERR_NAME           ; ErrorString = 'File name cannot be converted or is too long'
   OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
+  OF CZ_ZIP_ERR_CANCELLED      ; ErrorString = 'Cancelled'
 
   ! Legacy error codes
   OF CZ_InputFileError         ; ErrorString = 'Input file error'
