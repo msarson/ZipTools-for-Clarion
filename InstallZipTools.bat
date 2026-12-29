@@ -1,88 +1,49 @@
 @echo off
-setlocal EnableDelayedExpansion
+setlocal DisableDelayedExpansion
 REM ====================================================================
 REM InstallZipTools.bat - Installs ZipTools files to Clarion directories
 REM ====================================================================
+REM Paths may contain brackets, e.g. "Program Files (x86)", so do not put
+REM them inside bracketed IF or FOR blocks.
 
 REM Check if ClarionPath parameter was provided
-if "%1"=="" (
-    echo ERROR: ClarionPath parameter is required.
-    echo Usage: InstallZipTools.bat ClarionPath
-    echo Example: InstallZipTools.bat "C:\Clarion\Clarion11.1"
-    exit /b 1
-)
+if "%~1"=="" goto :Usage
+if not "%~2"=="" goto :Usage
 
-set ClarionPath=%1
-set BinPath=%ClarionPath%\Accessory\bin
-set LibsrcPath=%ClarionPath%\Accessory\Libsrc\win
-set TemplatePath=%ClarionPath%\Accessory\Template\win
+set "ClarionPath=%~1"
+set "BinPath=%ClarionPath%\Accessory\bin"
+set "LibsrcPath=%ClarionPath%\Accessory\Libsrc\win"
+set "TemplatePath=%ClarionPath%\Accessory\Template\win"
+REM Files are copied from the folder holding this script, not the current directory
+set "SourcePath=%~dp0"
+set "Failed="
 
 REM Verify directories exist
-if not exist "%BinPath%" (
-    echo ERROR: Bin directory not found: %BinPath%
-    exit /b 1
-)
-if not exist "%LibsrcPath%" (
-    echo ERROR: Libsrc directory not found: %LibsrcPath%
-    exit /b 1
-)
+set "Missing=%BinPath%"
+if not exist "%BinPath%\" goto :MissingDir
+set "Missing=%LibsrcPath%"
+if not exist "%LibsrcPath%\" goto :MissingDir
+set "Missing=%TemplatePath%"
+if not exist "%TemplatePath%\" goto :MissingDir
 
-if not exist "%TemplatePath%" (
-    echo ERROR: Template directory not found: %TemplatePath%
-    exit /b 1
-)
-
-echo Installing ZipTools to %ClarionPath%...
+echo Installing ZipTools to "%ClarionPath%"...
 
 REM Check if zlib DLLs already exist and prompt before overwriting
 echo Checking for existing zlib DLLs...
-
-if exist "%BinPath%\zlib1.dll" (
-    echo WARNING: zlib1.dll already exists in %BinPath%
-    set /p OVERWRITE_ZLIB1="Do you want to overwrite the existing zlib1.dll? This may affect compatibility with other tools. (Y/N): "
-    if /i "!OVERWRITE_ZLIB1!"=="Y" (
-        echo Copying zlib1.dll to %BinPath%...
-        copy /Y "zlib1.dll" "%BinPath%" > nul
-    ) else (
-        echo Skipping zlib1.dll installation.
-    )
-) else (
-    echo Copying zlib1.dll to %BinPath%...
-    copy /Y "zlib1.dll" "%BinPath%" > nul
-)
-
-if exist "%BinPath%\zlibwapi.dll" (
-    echo WARNING: zlibwapi.dll already exists in %BinPath%
-    set /p OVERWRITE_ZLIBWAPI="Do you want to overwrite the existing zlibwapi.dll? This may affect compatibility with other tools. (Y/N): "
-    if /i "!OVERWRITE_ZLIBWAPI!"=="Y" (
-        echo Copying zlibwapi.dll to %BinPath%...
-        copy /Y "zlibwapi.dll" "%BinPath%" > nul
-    ) else (
-        echo Skipping zlibwapi.dll installation.
-    )
-) else (
-    echo Copying zlibwapi.dll to %BinPath%...
-    copy /Y "zlibwapi.dll" "%BinPath%" > nul
-)
-
+call :InstallDll zlib1.dll
+call :InstallDll zlibwapi.dll
 
 REM Copy INC and CLW files to Accessory\Libsrc\win (excluding ZipClassTesting files)
-echo Copying INC and CLW files to %LibsrcPath%...
-for %%F in (*.inc) do (
-    if /I not "%%F"=="ZipClassTesting.inc" (
-        copy /Y "%%F" "%LibsrcPath%" > nul
-    )
-)
-
-for %%F in (*.clw) do (
-    if /I not "%%F"=="ZipClassTesting.clw" (
-        copy /Y "%%F" "%LibsrcPath%" > nul
-    )
-)
+echo Copying INC and CLW files to "%LibsrcPath%"...
+if not exist "%SourcePath%*.inc" set "Failed=1" & echo ERROR: No INC files found in "%SourcePath%"
+if not exist "%SourcePath%*.clw" set "Failed=1" & echo ERROR: No CLW files found in "%SourcePath%"
+for %%F in ("%SourcePath%*.inc" "%SourcePath%*.clw") do if /I not "%%~nF"=="ZipClassTesting" call :CopyFile "%%~nxF" "%LibsrcPath%"
 
 REM Copy TPL file to Accessory\Template\win
-echo Copying TPL file to %TemplatePath%...
-copy /Y ZipTools.TPL "%TemplatePath%" > nul
+echo Copying TPL file to "%TemplatePath%"...
+call :CopyFile ZipTools.tpl "%TemplatePath%"
+
+if defined Failed goto :InstallFailed
 
 REM Remove old renamed files from previous versions
 echo Removing obsolete files from previous versions...
@@ -92,3 +53,39 @@ if exist "%LibsrcPath%\FileUtilitiesClass.inc" del /Q "%LibsrcPath%\FileUtilitie
 if exist "%LibsrcPath%\FileUtilitiesClass.clw" del /Q "%LibsrcPath%\FileUtilitiesClass.clw" > nul
 
 echo Installation complete!
+exit /b 0
+
+REM --------------------------------------------------------------------
+REM InstallDll name - copies a DLL to BinPath, asking before overwriting
+:InstallDll
+if not exist "%BinPath%\%1" goto :InstallDllCopy
+echo WARNING: %1 already exists in "%BinPath%"
+set "Overwrite="
+set /p "Overwrite=Do you want to overwrite the existing %1? This may affect compatibility with other tools. (Y/N): "
+set Overwrite 2>nul | findstr /I /X /C:"Overwrite=Y" > nul
+if errorlevel 1 echo Skipping %1 installation.& exit /b 0
+:InstallDllCopy
+echo Copying %1 to "%BinPath%"...
+call :CopyFile %1 "%BinPath%"
+exit /b 0
+
+REM --------------------------------------------------------------------
+REM CopyFile name folder - copies one file from SourcePath, noting failures
+:CopyFile
+copy /Y "%SourcePath%%~1" "%~2\" > nul
+if errorlevel 1 set "Failed=1" & echo ERROR: Failed to copy %~1 to "%~2"
+exit /b 0
+
+:Usage
+echo ERROR: One ClarionPath parameter is required. Put quotes around a path with spaces.
+echo Usage: InstallZipTools.bat ClarionPath
+echo Example: InstallZipTools.bat "C:\Clarion\Clarion11.1"
+exit /b 1
+
+:MissingDir
+echo ERROR: Directory not found: "%Missing%"
+exit /b 1
+
+:InstallFailed
+echo ERROR: Installation failed. One or more files were not copied.
+exit /b 1

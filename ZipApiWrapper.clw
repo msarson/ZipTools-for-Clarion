@@ -67,7 +67,7 @@
               cz_GetFullPathName(*CSTRING lpFileName, ULONG nBufferLength, *CSTRING lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameA')
               cz_GetCurrentDirectory(ULONG nBufferLength, *CSTRING lpBuffer),ULONG,PROC,PASCAL,RAW,NAME('GetCurrentDirectoryA')
               cz_ODS(*CSTRING lpOutputString),RAW,PASCAL,NAME('OutputDebugStringA')
-              cz_WaitForThread(LONG ThreadID),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
+              cz_WaitForThread(LONG hHandle, LONG dwMilliseconds),LONG,PROC,PASCAL,NAME('WaitForSingleObject')
               cz_Sleep(ULONG dwMilliseconds),PASCAL,RAW,NAME('Sleep')
               cz_GetFileSize(*LONG hFile),ULONG,PASCAL,RAW,NAME('GetFileSize')
               cz_FlushFileBuffers(LONG hFile),BOOL,PROC,PASCAL,RAW,NAME('FlushFileBuffers')
@@ -423,7 +423,6 @@ TracezipOpenNewFileInZip3Error    Routine
   Self.Trace('   zipfi.tmz_date.tm_year: ' & zipfi.tmz_date.tm_year & ', tm_mon: ' & zipfi.tmz_date.tm_mon & ', tm_mday: ' & zipfi.tmz_date.tm_mday)
   Self.Trace('   zipfi.tmz_date.tm_hour: ' & zipfi.tmz_date.tm_hour & ', tm_min: ' & zipfi.tmz_date.tm_min & ', tm_sec: ' & zipfi.tmz_date.tm_sec)
   Self.Trace('   zipfi.dosDate: ' & zipfi.dosDate &  ', zipfi.internal_fa: ' & zipfi.internal_fa & ', zipfi.external_fa: ' & zipfi.external_fa)
-  self.Trace('  Password buffer [' & LEN(CLIP(password)) & ']: [' & password & ']')
   Self.Trace('  Pointers - fnPtr: ' & fnPtr & ', zfPtr: ' & zfPtr & ', locPtr: ' & locPtr)
   Self.Trace('             globPtr: ' & globPtr & ', cmtPtr: ' & cmtPtr & ', pwdPtr: ' & pwdPtr)
 !--------------------------------------------------------------------
@@ -615,9 +614,12 @@ ZipApiWrapper.ODS PROCEDURE(*CSTRING lpOutputString)
   CODE
   cz_ODS(lpOutputString)
 
-ZipApiWrapper.WaitForThread   PROCEDURE(LONG ThreadID)
+! ThreadID must be a Windows handle, not a Clarion thread number (THREAD()).
+! dwMilliseconds defaults to -1 (INFINITE).
+! Returns 0 when signalled, 258 on timeout, -1 on failure.
+ZipApiWrapper.WaitForThread   PROCEDURE(LONG ThreadID, LONG dwMilliseconds=-1)
   CODE
-  RETURN cz_WaitForThread(ThreadID)
+  RETURN cz_WaitForThread(ThreadID, dwMilliseconds)
 
 ZipApiWrapper.Sleep   PROCEDURE(ULONG dwMilliseconds)
   CODE

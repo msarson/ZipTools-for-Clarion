@@ -146,4 +146,4 @@ UZ_OVERWRITE_SILENT      EQUATE(2)  ! Overwrite existing files without asking
 CZ_END_OF_LIST  EQUATE(-100)
 
 CZ_NULL       EQUATE(0)
-CZ_TRACEON    EQUATE(1)
+CZ_TRACEON    EQUATE(0)  ! Set to 1 to send trace messages to OutputDebugString

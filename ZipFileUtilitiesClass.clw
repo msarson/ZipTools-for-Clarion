@@ -14,11 +14,38 @@ ZipFileUtilitiesClass.DESTRUCT       PROCEDURE()
 
 ZipFileUtilitiesClass.SelectFiles    PROCEDURE(*ZipQueueType FileQueue)
 Found                           CSTRING(10000)
+FilesSelected                   BOOL
+CurrentPath                     CSTRING(File:MaxFilePath + 1)  ! To store current path
+
+  CODE
+  FilesSelected = FALSE
+
+  ! Store current path
+  CurrentPath = PATH()
+
+  ! Use standard file dialog for file selection
+  IF FILEDIALOG('Pick 1 or more files to add to zip', Found, 'All Files | *.* ', FILE:KeepDir+FILE:Multi+FILE:LongName)
+    FilesSelected = TRUE
+    Self.AddSelectedFiles(Found, FileQueue)
+  END
+
+  ! Restore original path
+  SETPATH(CurrentPath)
+
+  RETURN FilesSelected
+
+!--------------------------------------------------------------------
+! AddSelectedFiles - Adds the result of a FILEDIALOG to the queue
+!
+! Parameters:
+!   Found - A full file path, or 'folder|name1|name2...' for a multiple selection
+!   FileQueue - Queue to add the files to, each with its full path
+!--------------------------------------------------------------------
+ZipFileUtilitiesClass.AddSelectedFiles    PROCEDURE(*CSTRING Found, *ZipQueueType FileQueue)
 Path                            CSTRING(File:MaxFilePath + 1)
-Separator                       STRING(1)
+FullName                        CSTRING(File:MaxFilePath + 1)
 Pos                             UNSIGNED
 NameStart                       UNSIGNED
-FilesSelected                   BOOL
 aFILE:queue                     QUEUE
 name                              STRING(FILE:MAXFILENAME)
 shortname                         STRING(13)
@@ -27,71 +54,47 @@ time                              LONG
 size                              LONG
 attrib                            BYTE
                                 END
-CurrentPath                     CSTRING(File:MaxFilePath + 1)  ! To store current path
 
   CODE
-  FilesSelected = FALSE
-  
-  ! Store current path
-  CurrentPath = PATH()
-  
-  ! Use standard file dialog for file selection
-  IF FILEDIALOG('Pick 1 or more files to add to zip', Found, 'All Files | *.* ', FILE:KeepDir+FILE:Multi+FILE:LongName)
-    FilesSelected = TRUE
-    Separator = '|'
-    Pos = INSTRING(Separator, Found, 1, 1)
-    
-    IF Pos  ! Multi-Selected files
-      ASSERT(Pos > 1)
-      Path = CHOOSE(Found[Pos-1] <> '\', Found[1 : Pos-1] & '\', Found[1 : Pos-1])
-      
-      LOOP
-        NameStart = Pos + 1
-        Pos = INSTRING(Separator, Found, 1, NameStart)
-        IF ~Pos THEN Pos = LEN(Found) + 1.
-        
-        FileQueue.ZipFileName = Found[NameStart : Pos-1]
-        FREE(aFILE:queue)
-        DIRECTORY(aFILE:queue, FileQueue.ZipFileName, ff_:NORMAL+ff_:HIDDEN+ff_:SYSTEM+ff_:DIRECTORY)
-        GET(aFILE:queue, 1)
-        
-        ! Always set file metadata for multi-file selection
-        ! The original condition was comparing full path with just filename
-        FileQueue.ZipFileDate       = aFILE:queue.date
-        FileQueue.ZipFileTime       = aFILE:queue.time
-        FileQueue.uncompressed_size = aFILE:queue.size
-        
-        FileQueue.compressed_size = 0
-        CLEAR(FileQueue.crc)
-        FileQueue.IsFolder = 0  ! This is a file
-        ADD(FileQueue)
-      WHILE Pos <= LEN(Found)
-    ELSE
-      ! Single file selected
-      FileQueue.ZipFileName = Found
-      FREE(aFILE:queue)
-      DIRECTORY(aFILE:queue, Found, ff_:NORMAL+ff_:HIDDEN+ff_:SYSTEM+ff_:DIRECTORY)
-      GET(aFILE:queue, 1)
-      
-      ! Always set file metadata for single file selection
-      ! The original condition was comparing full path with just filename
-      FileQueue.ZipFileDate       = aFILE:queue.date
-      FileQueue.ZipFileTime       = aFILE:queue.time
-      FileQueue.uncompressed_size = aFILE:queue.size
-      
-      FileQueue.IsFolder = 0  ! This is a file
-      ADD(FileQueue)
+  Pos = INSTRING('|', Found, 1, 1)
+
+  IF Pos  ! Multi-Selected files
+    ASSERT(Pos > 1)
+    Path = Found[1 : Pos-1]
+    IF Found[Pos-1] <> '\'
+      Path = Path & '\'
     END
+
+    LOOP
+      NameStart = Pos + 1
+      Pos = INSTRING('|', Found, 1, NameStart)
+      IF ~Pos THEN Pos = LEN(Found) + 1.
+
+      FullName = Path & Found[NameStart : Pos-1]
+      DO AddFile
+    WHILE Pos <= LEN(Found)
   ELSE
-    FilesSelected = FALSE
+    ! Single file selected
+    FullName = Found
+    DO AddFile
   END
-  
+
   FREE(aFILE:queue)
-  
-  ! Restore original path
-  SETPATH(CurrentPath)
-  
-  RETURN FilesSelected  
+
+AddFile  ROUTINE
+  CLEAR(FileQueue)
+  FileQueue.ZipFileName = FullName
+  FileQueue.IsFolder = 0  ! This is a file
+
+  FREE(aFILE:queue)
+  DIRECTORY(aFILE:queue, FullName, ff_:NORMAL+ff_:HIDDEN+ff_:SYSTEM+ff_:DIRECTORY)
+  GET(aFILE:queue, 1)
+  IF ~ERRORCODE()
+    FileQueue.ZipFileDate       = aFILE:queue.date
+    FileQueue.ZipFileTime       = aFILE:queue.time
+    FileQueue.uncompressed_size = aFILE:queue.size
+  END
+  ADD(FileQueue)
 
 ZipFileUtilitiesClass.SelectZipFolder   PROCEDURE(*ZipQueueType FileQueue, BYTE IncludeBaseFolder=true, *CSTRING BaseFolder)
 FolderPath                      CSTRING(File:MaxFilePath + 1)
@@ -107,20 +110,47 @@ CurrentPath                     CSTRING(File:MaxFilePath + 1)  ! To store curren
   ! Use directory dialog for folder selection
   IF FolderPath
     FolderSelected = TRUE
-    
-    ! Recursively scan the folder and add all files to the queue
-    ! Only pass the FolderPath parameter when we want to exclude the base folder
-    IF IncludeBaseFolder
-      Self.ScanFolderRecursively(FolderPath, FileQueue,,BaseFolder)
-    ELSE
-      Self.ScanFolderRecursively(FolderPath, FileQueue, FolderPath, BaseFolder)
-    END
+    Self.AddZipFolder(FolderPath, FileQueue, IncludeBaseFolder, BaseFolder)
   ELSE
     FolderSelected = FALSE
   END
-  
+
   ! Restore original path
   RETURN FolderSelected
+
+!--------------------------------------------------------------------
+! AddZipFolder - Adds a folder and everything under it to the queue
+!
+! Parameters:
+!   FolderPath - Folder to add (a trailing backslash is added if missing)
+!   FileQueue - Queue to add to
+!   IncludeBaseFolder - TRUE to keep the folder's own name in entry names
+!   BaseFolder - Returns the path to strip from queue names to make entry names
+!
+! A drive root has no name of its own, so IncludeBaseFolder has no effect on it
+!--------------------------------------------------------------------
+ZipFileUtilitiesClass.AddZipFolder   PROCEDURE(*CSTRING FolderPath, *ZipQueueType FileQueue, BYTE IncludeBaseFolder, *CSTRING BaseFolder)
+BasePath                        CSTRING(File:MaxFilePath + 1)
+Pos                             LONG,AUTO
+
+  CODE
+  IF FolderPath[LEN(CLIP(FolderPath))] <> '\'
+    FolderPath = CLIP(FolderPath) & '\'
+  END
+  BasePath = FolderPath
+
+  IF IncludeBaseFolder
+    ! The base path is the parent: cut back to the backslash before the last one
+    LOOP Pos = LEN(CLIP(FolderPath)) - 1 TO 1 BY -1
+      IF FolderPath[Pos] = '\'
+        BasePath = FolderPath[1 : Pos]
+        BREAK
+      END
+    END
+  END
+
+  ! When BasePath equals FolderPath the folder itself is not added to the queue
+  Self.ScanFolderRecursively(FolderPath, FileQueue, BasePath, BaseFolder)
 
 ZipFileUtilitiesClass.SelectFolder PROCEDURE(String Title, String FileTypeSelection)
 FolderPath                      CSTRING(File:MaxFilePath + 1)

@@ -37,8 +37,7 @@
   #sheet
     #TAB('General')
       #BOXED
-        #Image('ZipTools.bmp')
-        #Display('ZipTools Library'),at(,90),prop(PROP:FontStyle,700)
+        #Display('ZipTools Library'),prop(PROP:FontStyle,700)
         #Display('Version ' & %ZipToolsTPLVersion),prop(PROP:FontStyle,700)
         #Display('(c) 2025 by Mark Sarson')
         #Display('Licensed under the MIT License.')
@@ -49,10 +48,6 @@
       #BOXED('Debugging')
         #PROMPT('Disable All ZipTools Features',Check),%NoGloZipTools,At(10)
       #ENDBOXED
-    #ENDTAB
-    #TAB('Options'),Where(%NoGloZipTools=0)
-      #Prompt('Enable Progress Reporting',Check),%ZipProgress,at(10)
-      #Prompt('Enable Password Support',Check),%ZipPassword,at(10)
     #ENDTAB
     #TAB('Multi-Dll'),Where(%NoGloZipTools=0)
       #Boxed('')
@@ -134,8 +129,7 @@ ZipTools:TemplateVersion equate('%ZipToolsTPLVersion')
     #ENDPREPARE
     #tab('General')
       #BOXED
-        #Image('ZipTools.bmp')
-        #Display('ZipTools Library'),at(,90),prop(PROP:FontStyle,700)
+        #Display('ZipTools Library'),prop(PROP:FontStyle,700)
         #Display('Version ' & %ZipToolsTPLVersion),prop(PROP:FontStyle,700)
         #Display('(c) 2025 by Mark Sarson')
         #Display('Licensed under the MIT License.')
