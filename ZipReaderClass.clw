@@ -868,9 +868,12 @@ FileInfoSplit               GROUP,OVER(FileInfo.DosDate)
 TimeWord                      USHORT   ! lower 16 bits: hhhhhmmm mmmsssss (seconds / 2)
 DateWord                      USHORT   ! upper 16 bits: yyyyyyym mmmddddd (years since 1980)
                             END
-DosHigh                     LONG,AUTO
-DosMid                      LONG,AUTO
-DosLow                      LONG,AUTO
+DosYear                     LONG,AUTO
+DosMonth                    LONG,AUTO
+DosDay                      LONG,AUTO
+DosHour                     LONG,AUTO
+DosMinute                   LONG,AUTO
+DosSecond                   LONG,AUTO
 i                           LONG,AUTO
   CODE
    Self.Trace('GetZipContents: Start') 
@@ -967,19 +970,19 @@ i                           LONG,AUTO
    ! Convert the DOS date and time to Clarion values; 0 if not valid
     ContentsQueue.ZipFileDate = 0
     ContentsQueue.ZipFileTime = 0
-    DosHigh = BSHIFT(FileInfoSplit.DateWord, -9) + 1980
-    DosMid  = BAND(BSHIFT(FileInfoSplit.DateWord, -5), 0Fh)
-    DosLow  = BAND(FileInfoSplit.DateWord, 1Fh)
-    IF DosMid >= 1 AND DosMid <= 12 AND DosLow >= 1
-      ContentsQueue.ZipFileDate = DATE(DosMid, DosLow, DosHigh)
+    DosYear  = BSHIFT(FileInfoSplit.DateWord, -9) + 1980
+    DosMonth = BAND(BSHIFT(FileInfoSplit.DateWord, -5), 0Fh)
+    DosDay   = BAND(FileInfoSplit.DateWord, 1Fh)
+    IF DosMonth >= 1 AND DosMonth <= 12 AND DosDay >= 1
+      ContentsQueue.ZipFileDate = DATE(DosMonth, DosDay, DosYear)
       ! DATE turns 31 February into a day in March
-      IF DAY(ContentsQueue.ZipFileDate) <> DosLow THEN ContentsQueue.ZipFileDate = 0.
+      IF DAY(ContentsQueue.ZipFileDate) <> DosDay THEN ContentsQueue.ZipFileDate = 0.
     END
-    DosHigh = BSHIFT(FileInfoSplit.TimeWord, -11)
-    DosMid  = BAND(BSHIFT(FileInfoSplit.TimeWord, -5), 3Fh)
-    DosLow  = BAND(FileInfoSplit.TimeWord, 1Fh) * 2
-    IF ContentsQueue.ZipFileDate AND DosHigh <= 23 AND DosMid <= 59 AND DosLow <= 59
-      ContentsQueue.ZipFileTime = ((DosHigh * 60 + DosMid) * 60 + DosLow) * 100 + 1
+    DosHour   = BSHIFT(FileInfoSplit.TimeWord, -11)
+    DosMinute = BAND(BSHIFT(FileInfoSplit.TimeWord, -5), 3Fh)
+    DosSecond = BAND(FileInfoSplit.TimeWord, 1Fh) * 2
+    IF ContentsQueue.ZipFileDate AND DosHour <= 23 AND DosMinute <= 59 AND DosSecond <= 59
+      ContentsQueue.ZipFileTime = ((DosHour * 60 + DosMinute) * 60 + DosSecond) * 100 + 1
     END
 
    
