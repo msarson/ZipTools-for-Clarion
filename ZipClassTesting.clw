@@ -131,6 +131,8 @@ QuickWindow         WINDOW('ZIP Test Interface'),AT(,,500,420),CENTER,GRAY,IMM,A
       UPDATE()
           !Files
       Free(QZipF)
+      ! Files have no base folder: drop the one left by an earlier folder selection
+      ZipClass.BaseFolder = ''
       IF NOT ZipClass.SelectFilesToZip(QZipF) THEN
         Message('No files Selected')
       ELSE
@@ -232,15 +234,6 @@ QuickWindow         WINDOW('ZIP Test Interface'),AT(,,500,420),CENTER,GRAY,IMM,A
         uzOptions.ZipName = CLIP(ZFile)
       END
       
-      ! Default values if not set
-      IF uzOptions.ShowProgress = 0
-        uzOptions.ShowProgress = TRUE
-      END
-      IF uzOptions.Overwrite = 0
-        uzOptions.Overwrite = UZ_OVERWRITE_SILENT
-      END
-      ! Show progress bar
-      
       ! Extract the zip file
       rTemp = ZipClass.ExtractZipFile(uzOptions)
       
@@ -253,10 +246,15 @@ QuickWindow         WINDOW('ZIP Test Interface'),AT(,,500,420),CENTER,GRAY,IMM,A
           '<13,10>Files extracted to: ' & uzOptions.OutputFolder & |
           '<13,10>Zip file: ' & uzOptions.ZipName & |
           '<13,10>Result code: ' & rTemp
+      ELSE
+        ResultsText = 'UNZIP OPERATION FAILED' & |
+          '<13,10>Zip file: ' & uzOptions.ZipName & |
+          '<13,10>Error: ' & ZipClass.GetErrorMessage(rTemp)
+        Message(ZipClass.GetErrorMessage(rTemp), 'Error extracting ' & uzOptions.ZipName, ICON:Exclamation)
       END
-      
+
       ! Reset ZipClass state to prepare for next operation
-      ZipClass.Reset()
+      DO ResetZipClass
     END
     CASE EVENT()
     OF EVENT:OpenWindow
@@ -316,10 +314,6 @@ zipFileQ    QUEUE(FILE:Queue),PRE(zipQ).
       IF zOptions.Overwrite = 0
         zOptions.Overwrite = CZ_ZIP_OVERWRITE_ASK
       END
-      IF zOptions.ShowProgress = 0
-        zOptions.ShowProgress = TRUE
-      END
-      
       ! Show progress bar
       IF ZipClass.CreateZipFile(QZipF, zOptions) = 0
       zFile = zOptions.ZipName
@@ -361,15 +355,26 @@ zipFileQ    QUEUE(FILE:Queue),PRE(zipQ).
       ! Reset progress bar when done
       
       ! Reset ZipClass state to prepare for next operation
-      ZipClass.Reset()
+      DO ResetZipClass
     ELSE
       Message(ZipClass.GetErrorMessage(ZipClass.GetErrorCode()),'Error creating ' & zOptions.ZipName,ICON:Exclamation)
     END
-        
+
   END
   SetCursor()
-    
+
   EXIT
+
+!---------------------------------------------------------------------------
+! The selection in QZipF is kept between operations, so keep its base folder
+! too, or zipping it again would lose the folder structure
+ResetZipClass   ROUTINE
+  DATA
+keptBaseFolder  CSTRING(FILE:MaxFilePath+1)
+  CODE
+  keptBaseFolder = ZipClass.BaseFolder
+  ZipClass.Reset()
+  ZipClass.BaseFolder = keptBaseFolder
 
 
 
