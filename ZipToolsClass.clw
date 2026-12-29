@@ -256,6 +256,12 @@ td                          &ZipWorkerClass
 Workers                     QUEUE                    ! this call's workers; never shared with another call
 Ref                           &ZipWorkerClass
                             END
+WorkQueue                   QUEUE(ZipQueueType)      ! the records to store
+                            END
+Names                       QUEUE                    ! entry names already used in this call
+EntryName                     CSTRING(FILE:MaxFilePath + 2)
+                            END
+DuplicateCount              LONG                     ! files left out because their name was already used
 ZipMutex                    &IMutex
 AllFinished                BYTE
 FilesDone                   LONG
@@ -360,22 +366,39 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
     RETURN 1
   END
 
-  ! Calculate total file size and count
+  ! Copy the queue, leaving out records whose name in the zip is already taken,
+  ! and calculate total file size and count. The caller's queue keeps its order.
   FileCount = 0
-  
+
   LOOP i = 1 TO RECORDS(FileQueue)
     GET(FileQueue, i)
+    CLEAR(Names)
+    ! Compared without case, because Windows cannot extract both a.txt and A.TXT
+    Names.EntryName = UPPER(Self.StringUtils.GetEntryName(FileQueue.ZipFileName, |
+      CHOOSE(FileQueue.BaseFolder = '', Self.BaseFolder, FileQueue.BaseFolder), FileQueue.IsFolder))
+    GET(Names, Names.EntryName)
+    IF NOT ERRORCODE()
+      IF FileQueue.IsFolder = 0                      ! a repeated folder entry loses nothing
+        Self.Trace('CreateZipFile: name already used in this zip, not added: ' & FileQueue.ZipFileName)
+        DuplicateCount += 1
+      END
+      CYCLE
+    END
+    ADD(Names, Names.EntryName)
+    WorkQueue = FileQueue
+    ADD(WorkQueue)
     IF FileQueue.IsFolder = 0
       FileCount += 1
       TotalFileSize += FileQueue.uncompressed_size
     END
   END
-  
+  FREE(Names)
+
   ! Sort the queue by file size (descending) to better distribute workload
-  SORT(FileQueue, -FileQueue.uncompressed_size)
-  
+  SORT(WorkQueue, -WorkQueue.uncompressed_size)
+
   ! Files per thread - we'll still calculate this for backward compatibility
-  FilesPerThread = RECORDS(FileQueue) / ThreadCount
+  FilesPerThread = RECORDS(WorkQueue) / ThreadCount
   IF FilesPerThread < 1
     FilesPerThread = 1
   END
@@ -406,7 +429,7 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
         END
 
         ! Pass total file size to InitThreadData for better workload distribution
-        td.InitThreadData(zipFH, ZipMutex, FileQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
+        td.InitThreadData(zipFH, ZipMutex, WorkQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
         CLEAR(Workers)
         Workers.Ref &= td
         ADD(Workers)
@@ -468,6 +491,11 @@ ZipComment                  CSTRING(1001)            ! blank keeps the comment o
         END
       END
     END
+  END
+
+  ErrorCount += DuplicateCount
+  IF DuplicateCount > 0 AND Self.Errors.GetErrorCode() = CZ_Z_OK
+    Self.Errors.SetError('CreateZipFile: ' & DuplicateCount & ' file(s) with a name that is already used', CZ_ZIP_ERR_DUPLICATE)
   END
 
   ! Dispose this call's workers
@@ -563,6 +591,7 @@ FilesAdded                          LONG
     ThreadData.FileQueue.ZipFileDate = FileQueue.ZipFileDate
     ThreadData.FileQueue.ZipFileTime = FileQueue.ZipFileTime
     ThreadData.FileQueue.IsFolder = FileQueue.IsFolder
+    ThreadData.FileQueue.BaseFolder = FileQueue.BaseFolder
     ADD(ThreadData.FileQueue)
     FilesAdded += 1
   END
@@ -663,6 +692,7 @@ SmallestSize ULONG                   ! Size of the thread with smallest workload
     ThreadData.FileQueue.ZipFileDate = FileQueue.ZipFileDate
     ThreadData.FileQueue.ZipFileTime = FileQueue.ZipFileTime
     ThreadData.FileQueue.IsFolder = FileQueue.IsFolder
+    ThreadData.FileQueue.BaseFolder = FileQueue.BaseFolder
     ADD(ThreadData.FileQueue)
     FilesAdded += 1
   END
@@ -702,8 +732,6 @@ Crc                     ULONG
 zip_fileinfo            LIKE(zip_fileinfo_s)
 STime                   STRING(8),AUTO
 RelativePath            CSTRING(FILE:MaxFilePath+1)
-FullName                CSTRING(FILE:MaxFilePath+1)  ! File name with single backslashes only
-BasePrefix              CSTRING(FILE:MaxFilePath+2)  ! BaseFolder, always ending in a backslash
 MutexAcquired           BYTE
 UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
@@ -747,9 +775,6 @@ FileExt                CSTRING(10)  ! For storing file extension
     RETURN
   END
   
-  ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
-  BasePrefix = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.BaseFolder)
-
   LOOP i = 1 TO RecordQueueCount
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
@@ -828,28 +853,9 @@ FileExt                CSTRING(10)  ! For storing file extension
    zip_fileinfo.external_fa      = CHOOSE(ThreadContext.FileQueue.IsFolder = 1, CZ_FILE_ATTRIBUTE_DIRECTORY, 0)
 
    ! Relative path
-   IF ThreadContext.FileQueue.IsFolder = 1
-     FullName = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.FileQueue.ZipFileName)
-   ELSE
-     FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
-   END
-   ! Windows paths ignore case; the entry keeps the case of the file name
-   IF BasePrefix <> '' AND UPPER(SUB(FullName, 1, LEN(BasePrefix))) = UPPER(BasePrefix)
-     RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
-   ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
-     IF ThreadContext.FileQueue.IsFolder = 1       ! the last folder name; a drive root has none
-       RelativePath = CLIP(ThreadContext.StringUtils.GetFileNameOnly(SUB(FullName, 1, LEN(FullName) - 1)))
-       RelativePath = CHOOSE(RelativePath = '' OR INSTRING(':', RelativePath) > 0, '', RelativePath & '\')
-     ELSE
-       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
-     END
-   ELSE
-     RelativePath = FullName
-   END
-   ! An entry name must never start with a separator
-   LOOP WHILE SUB(RelativePath, 1, 1) = '\'
-     RelativePath = SUB(RelativePath, 2, LEN(RelativePath) - 1)
-   END
+   RelativePath = ThreadContext.StringUtils.GetEntryName(ThreadContext.FileQueue.ZipFileName, |
+     CHOOSE(ThreadContext.FileQueue.BaseFolder = '', ThreadContext.BaseFolder, ThreadContext.FileQueue.BaseFolder), |
+     ThreadContext.FileQueue.IsFolder)
    IF ThreadContext.FileQueue.IsFolder = 1 AND RelativePath = '' THEN CYCLE.   ! the base folder itself
 
    ! Validate buffer before writing

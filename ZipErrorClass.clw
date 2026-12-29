@@ -85,6 +85,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_FILE_READ      ; ErrorString = 'Error reading file'
   OF CZ_ZIP_ERR_FILE_WRITE     ; ErrorString = 'Error writing file'
   OF CZ_ZIP_ERR_FILE_CLOSE     ; ErrorString = 'Error closing file'
+  OF CZ_ZIP_ERR_DUPLICATE      ; ErrorString = 'Two files would have the same name in the ZIP; only the first was added'
   OF CZ_ZIP_ERR_EXTRACT        ; ErrorString = 'Error during extraction'
   OF CZ_ZIP_ERR_CREATE         ; ErrorString = 'Error creating ZIP'
   OF CZ_ZIP_ERR_ADD_FILE       ; ErrorString = 'Error adding file to ZIP'

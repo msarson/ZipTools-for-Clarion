@@ -185,6 +185,50 @@ FilePath STRING(FILE:MaxFilePath)
   ! No backslash found - whole thing is the file name
   RETURN FilePath
 
+!--------------------------------------------------------------------
+! GetEntryName - Name a file or folder gets in the zip, with backslashes
+!
+! Parameters:
+!   path       - Full path of the file or folder
+!   baseFolder - Path to strip. A path that is not under it gives its last name only
+!   isFolder   - 1 for a folder: the name then ends in a backslash
+!
+! Returns:
+!   The name, or blank for a folder without one (the base folder, a drive root)
+!--------------------------------------------------------------------
+ZipStringUtilsClass.GetEntryName PROCEDURE(STRING path, STRING baseFolder, BYTE isFolder)
+FullName   CSTRING(FILE:MaxFilePath+2)
+Prefix     CSTRING(FILE:MaxFilePath+2)
+EntryName  CSTRING(FILE:MaxFilePath+2)
+  CODE
+  ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
+  Prefix = SELF.EnsureTrailingSlash(baseFolder)
+  IF isFolder
+    FullName = SELF.EnsureTrailingSlash(path)
+  ELSE
+    FullName = SELF.NormalizePath(path)
+  END
+
+  ! Windows paths ignore case; the entry keeps the case of the file name
+  IF Prefix <> '' AND UPPER(SUB(FullName, 1, LEN(Prefix))) = UPPER(Prefix)
+    EntryName = SUB(FullName, LEN(Prefix) + 1, LEN(FullName) - LEN(Prefix))
+  ELSIF Prefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
+    IF isFolder
+      EntryName = CLIP(SELF.GetFileNameOnly(SUB(FullName, 1, LEN(FullName) - 1)))
+      EntryName = CHOOSE(EntryName = '' OR INSTRING(':', EntryName) > 0, '', EntryName & '\')
+    ELSE
+      EntryName = CLIP(SELF.GetFileNameOnly(FullName))
+    END
+  ELSE
+    EntryName = FullName
+  END
+
+  ! An entry name must never start with a separator
+  LOOP WHILE SUB(EntryName, 1, 1) = '\'
+    EntryName = SUB(EntryName, 2, LEN(EntryName) - 1)
+  END
+  RETURN EntryName
+
 ZipStringUtilsClass.GetPathOnly PROCEDURE(STRING path)
 i        LONG
 pLen     LONG

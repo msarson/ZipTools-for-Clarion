@@ -89,6 +89,7 @@ CZ_ZIP_ERR_FILE_OPEN     EQUATE(-1004)  ! Failed to open file
 CZ_ZIP_ERR_FILE_CLOSE    EQUATE(-1005)  ! Failed to close file
 CZ_ZIP_ERR_FILE_READ     EQUATE(-1006)  ! Failed to read file
 CZ_ZIP_ERR_FILE_WRITE    EQUATE(-1007)  ! Failed to write file
+CZ_ZIP_ERR_DUPLICATE     EQUATE(-1008)  ! Another file in the same call has the same name in the ZIP
 
 !*************************************************************************
 ! Extended Clarion-zLib Error Codes

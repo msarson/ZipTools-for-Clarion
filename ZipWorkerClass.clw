@@ -144,6 +144,7 @@ FilesAdded                      LONG
     SELF.FileQueue.ZipFileDate = SELF.SourceQueue.ZipFileDate
     SELF.FileQueue.ZipFileTime = SELF.SourceQueue.ZipFileTime
     SELF.FileQueue.IsFolder = SELF.SourceQueue.IsFolder
+    SELF.FileQueue.BaseFolder = SELF.SourceQueue.BaseFolder
     ADD(SELF.FileQueue)
     FilesAdded += 1
   END

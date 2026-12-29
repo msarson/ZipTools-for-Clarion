@@ -157,6 +157,7 @@ Pos                             LONG,AUTO
     FileQueue.ZipFileDate = TODAY()
     FileQueue.ZipFileTime = CLOCK()
     FileQueue.IsFolder = 1
+    FileQueue.BaseFolder = BasePath
     ADD(FileQueue)
   END
   Self.ScanFolderRecursively(FolderPath, FileQueue, BasePath, BaseFolder)
@@ -270,6 +271,7 @@ SlashPos                            LONG,AUTO
       FileQueue.ZipFileDate = ff:date
       FileQueue.ZipFileTime = ff:time
       FileQueue.IsFolder = 1
+      FileQueue.BaseFolder = LocalBasePath
       ADD(FileQueue)
       
       FileCount += Self.ScanFolderRecursively(SubFolderPath, FileQueue, LocalBasePath, BaseFolder)
@@ -280,6 +282,7 @@ SlashPos                            LONG,AUTO
       FileQueue.ZipFileDate = ff:date
       FileQueue.ZipFileTime = ff:time
       FileQueue.uncompressed_size = ff:size
+      FileQueue.BaseFolder = LocalBasePath
       ADD(FileQueue)
       FileCount += 1
       BatchCount += 1
