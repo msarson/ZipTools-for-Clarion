@@ -114,7 +114,7 @@ The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT
 - `CZ_ZIP_ERR_FILE_WRITE` (-1007): Failed to write file
 - `CZ_ZIP_ERR_DUPLICATE` (-1008): Two files would have the same name in the ZIP; only the first was added
 - `CZ_ZIP_ERR_FILE_TOO_LARGE` (-1009): File of about 4 GB or more, and `zlibwapi.dll` is too old for it
-- `CZ_ZIP_ERR_INCOMPLETE` (-1010): A file failed halfway; its entry in the ZIP is not complete. After a cancel also: a new ZIP could not be deleted
+- `CZ_ZIP_ERR_INCOMPLETE` (-1010): The ZIP is incomplete: a file failed halfway and its entry is not complete, or a new ZIP was cancelled and could not be deleted. When an existing ZIP was being replaced, the old one is kept
 
 ### Legacy Codes
 - `CZ_InputFileError` (1001), `CZ_OutputFileError` (1002), `CZ_OutOfMemoryError` (1003)

@@ -33,7 +33,11 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
 - `.` and `..` parts in a path are resolved first, so they never end up in the ZIP.
 - If two files would get the same name in the ZIP (upper and lower case count as the same, also for accented letters), the first is stored, the others are left out and the error is -1008.
 - Files over 4 MB are read in pieces. Files over 4 GB are stored using Zip64.
-- When an existing ZIP is replaced, the new one is written to a temporary file in the same folder and takes its place at the end. This needs disk space for both. The old ZIP keeps its attributes, permissions and creation time. If anything goes wrong, it stays as it was.
+- When an existing ZIP is replaced, the new one is written to a temporary file in the same folder and takes its place at the end. This needs disk space for both. The new ZIP takes over the attributes, permissions and creation time of the old one, but only at the end: until then the temporary file has the permissions that the folder gives to new files.
+  - The old ZIP is kept, and the new one deleted, after a cancel, if writing or closing the new ZIP fails, if it cannot take the place of the old one, if an entry is incomplete (-1010), or if a worker thread did not run (-1001).
+  - A file that cannot be opened (-1004), or whose name is already used (-1008), does not stop the replacement: the new ZIP takes the place of the old one, without that file.
+  - In a rare case Windows renames the old ZIP and then cannot put the new one in its place or undo that. The error is then -1007, `ErrorFile` is the path of the old ZIP (`zt` with a number, and `.tmp`), and the new ZIP is left in the same folder under another name like that.
+  - Where a temporary file is not possible, the old ZIP is written directly, and is lost if something goes wrong. See [When it cannot be cancelled](#when-it-cannot-be-cancelled).
 - With `CZ_ZIP_OVERWRITE_APPEND` the existing ZIP is changed in place. A name that is already in the ZIP is added a second time.
 
 **Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.

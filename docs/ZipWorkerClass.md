@@ -138,7 +138,7 @@ Trace(STRING Message)
 
 ## Progress and Errors
 
-The workers send no events. The calling thread reads each worker's `FilesDone` and `Finished` fields for the progress bar, and `ErrorCount` and `ErrorFile` for errors. A worker stops when `CancelFlag` is not 0: `Stopped` is then TRUE if work was left, and `CutFile` is the file whose entry is not complete. The `CZ_ZIP_NOTIFY` equates are still in `ZipEquates.inc` but are not used.
+The workers send no events. The calling thread reads each worker's `FilesDone` and `Finished` fields for the progress bar, and `ErrorCount` and `ErrorFile` for errors. A worker stops when `CancelFlag` is not 0: `Stopped` is then TRUE if work was left, and `CutFile` is the file whose entry is not complete. `Ran` stays FALSE if the thread could not start or had no memory. The `CZ_ZIP_NOTIFY` equates are still in `ZipEquates.inc` but are not used.
 
 `CreateZipFile` does not use `WritePrecompressedToZip`, `CompressFileToBuffer` or `ReadFileToBuffer`.
 

@@ -6,12 +6,18 @@ All notable changes to the ZipTools project will be documented in this file.
 
 ### ⚠️ Breaking Changes ⚠️
 - The progress windows have a Cancel button when `ShowProgress` is TRUE, and Esc presses it. Zipping and extracting can therefore end with the new error `CZ_ZIP_ERR_CANCELLED` (-215). Set `ShowCancelButton` to FALSE for windows without the button (#39)
-- Replacing an existing ZIP (`CZ_ZIP_OVERWRITE_SILENT`, or Yes to the question) writes the new one to a temporary file in the same folder, and swaps them at the end. This needs disk space for both. If it fails, for example because the disk is full, the old ZIP is kept and the error is -1007 or -1005. Before, the old ZIP was lost (#39)
+- Replacing an existing ZIP (`CZ_ZIP_OVERWRITE_SILENT`, or Yes to the question) writes the new one to a temporary file in the same folder, and swaps them at the end. This needs disk space for both. The old ZIP is kept if the new one cannot be written, closed or put in its place (-1007 or -1005), if an entry is incomplete (-1010), or if a worker thread did not run (-1001). Before, the old ZIP was lost. A file that cannot be opened still does not stop the replacement (#39)
+- That is only done where it is possible. The old ZIP is written directly, as before, if a temporary file cannot be created in its folder, if another program has it open in a way that prevents replacing it, or if it is a link or has more than one hard link. This cannot be cancelled (#39)
 - If the program closes while it extracts, the extraction stops and returns -215. Before, it returned 0 (#39)
-- A class derived from `ZipToolsClass` that already has a member called `Cancel`, `IsCancelled`, `CheckCancel` or `ShowCancelButton` may need another name for it (#39)
+- A class derived from one of these classes may need another name for a member that is now in the class itself (#39):
+  - `ZipToolsClass`: `Cancel`, `IsCancelled`, `CheckCancel`, `ShowCancelButton`, `CancelRequest`, `LastAsked`
+  - `ZipReaderClass`: `Owner`, `MovedOldFile`, `CancelPressed`, `Stopping`, `CreateTempFile`, `MoveIntoPlace`
+  - `ZipWriterClass`: `CancelFlag`, `EntryCut`, `WriteFailed`, `Stopping`, `WritePiece`, `FindDirectory`, `RemoveLastEntry`, `ReadEnd`, `ReadAt`, `WriteAt`, `GetNumber`, `PutNumber`
+  - `ZipWorkerClass`: `CancelFlag`, `Ran`, `Stopped`, `CutFile`, `Stopping`
+  - `ZipApiWrapper`: `SeekFile`, `TruncateFile`, `GetFileLinks`
 
 ### Added
-- Cancel a running `CreateZipFile` or `ExtractZipFile`: with the button, with `ZipToolsClass.Cancel` from any thread, or by overriding `ZipToolsClass.IsCancelled`. Nothing that is incomplete is left behind. See [ZipToolsClass](docs/ZipToolsClass.md#cancelling) (#39)
+- Cancel a running `CreateZipFile` or `ExtractZipFile`: with the button, with `ZipToolsClass.Cancel` from any thread, or by overriding `ZipToolsClass.IsCancelled`. Nothing that is incomplete is left behind; if the clean-up itself fails, the error is -1010 or -1005 instead of -215. See [ZipToolsClass](docs/ZipToolsClass.md#cancelling) (#39)
 - `ZipWriterClass.FindDirectory` and `RemoveLastEntry`, and `ZipApiWrapper.SeekFile`, `TruncateFile` and `GetFileLinks` (#39)
 
 ### Fixed

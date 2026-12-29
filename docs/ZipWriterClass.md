@@ -71,7 +71,7 @@ FindDirectory(*CSTRING ZipPath),REAL
 
 ### `RemoveLastEntry`
 
-Takes the last entry out of a ZIP that this library has just closed. Everything is checked first: if anything is not as expected, the file is not changed.
+Takes the last entry out of a ZIP that this library has just closed. Everything is checked first: if anything is not as expected, the file is not changed. If writing fails halfway, the original data is put back, so the other entries can still be read.
 
 ```clarion
 RemoveLastEntry(*CSTRING ZipPath, REAL FirstPos),BYTE
