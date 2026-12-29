@@ -704,6 +704,8 @@ Crc                     ULONG
 zip_fileinfo            LIKE(zip_fileinfo_s)
 STime                   STRING(8),AUTO
 RelativePath            CSTRING(FILE:MaxFilePath+1)
+FullName                CSTRING(FILE:MaxFilePath+1)  ! File name with single backslashes only
+BasePrefix              CSTRING(FILE:MaxFilePath+2)  ! BaseFolder, always ending in a backslash
 MutexAcquired           BYTE
 UseStoreMethod          BYTE
 CompressionLevel        LONG        ! Adaptive compression level
@@ -748,6 +750,9 @@ FileExt                 CSTRING(10)  ! For storing file extension
     RETURN
   END
   
+  ! The trailing backslash makes C:\src match C:\src\a.txt but not C:\src2\a.txt
+  BasePrefix = ThreadContext.StringUtils.EnsureTrailingSlash(ThreadContext.BaseFolder)
+
   LOOP i = 1 TO RecordQueueCount
     GET(ThreadContext.FileQueue, i)
     IF ERRORCODE()
@@ -885,20 +890,19 @@ FileExt                 CSTRING(10)  ! For storing file extension
    zip_fileinfo.external_fa      = 0
    
    ! Relative path
-   IF ThreadContext.BaseFolder <> ''
-     IF SUB(ThreadContext.FileQueue.ZipFileName,1,LEN(CLIP(ThreadContext.BaseFolder))) = CLIP(ThreadContext.BaseFolder)
-       RelativePath = SUB(ThreadContext.FileQueue.ZipFileName, LEN(CLIP(ThreadContext.BaseFolder))+1, LEN(CLIP(ThreadContext.FileQueue.ZipFileName)) - LEN(CLIP(ThreadContext.BaseFolder)))
-     ELSE
-       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(ThreadContext.FileQueue.ZipFileName)
-     END
+   FullName = ThreadContext.StringUtils.NormalizePath(ThreadContext.FileQueue.ZipFileName)
+   IF BasePrefix <> '' AND SUB(FullName, 1, LEN(BasePrefix)) = BasePrefix
+     RelativePath = SUB(FullName, LEN(BasePrefix) + 1, LEN(FullName) - LEN(BasePrefix))
+   ELSIF BasePrefix <> '' OR INSTRING(':', FullName) > 0 OR SUB(FullName, 1, 1) = '\'
+     RelativePath = ThreadContext.StringUtils.GetFileNameOnly(FullName)
    ELSE
-     IF INSTRING(':', ThreadContext.FileQueue.ZipFileName) > 0 OR ThreadContext.FileQueue.ZipFileName[1:1] = '\'
-       RelativePath = ThreadContext.StringUtils.GetFileNameOnly(ThreadContext.FileQueue.ZipFileName)
-     ELSE
-       RelativePath = ThreadContext.FileQueue.ZipFileName
-     END
+     RelativePath = FullName
    END
-   
+   ! An entry name must never start with a separator
+   LOOP WHILE SUB(RelativePath, 1, 1) = '\'
+     RelativePath = SUB(RelativePath, 2, LEN(RelativePath) - 1)
+   END
+
    ! Validate buffer before writing
    IF ThreadContext.CompBuf &= NULL OR LEN(ThreadContext.CompBuf) = 0
      ThreadContext.Trace('CreateZipFile: ERROR - Cannot write empty or NULL buffer for ' & ThreadContext.FileQueue.ZipFileName)
