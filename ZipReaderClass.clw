@@ -770,6 +770,7 @@ DateWord                      USHORT   ! upper 16 bits: yyyyyyym mmmddddd (years
 DosHigh                     LONG,AUTO
 DosMid                      LONG,AUTO
 DosLow                      LONG,AUTO
+i                           LONG,AUTO
   CODE
    Self.Trace('GetZipContents: Start') 
   SetCursor(Cursor:Wait)
@@ -846,8 +847,10 @@ DosLow                      LONG,AUTO
     ContentsQueue.flag = FileInfo.flag
     ContentsQueue.compression_method = FileInfo.compression_method
    
-   ! Convert CRC from ULONG to STRING(8)
-    ContentsQueue.crc = FileInfo.crc
+   ! CRC as 8 hex digits, the usual notation; decimal can need 10
+    LOOP i = 1 TO 8
+      ContentsQueue.crc[i] = SUB('0123456789ABCDEF', BAND(BSHIFT(FileInfo.crc, (i - 8) * 4), 0Fh) + 1, 1)
+    END
    
     ContentsQueue.compressed_size = FileInfo.compressed_size
     ContentsQueue.uncompressed_size = FileInfo.uncompressed_size
@@ -871,14 +874,9 @@ DosLow                      LONG,AUTO
     END
 
    
-   ! Check if this is a directory entry (ends with '/' or '\')
-   ! First normalize the path to ensure consistent handling
-   SELF.StringUtils.Start()
-   SELF.StringUtils.SetValue(FileName)
-   ! Convert all backslashes to forward slashes for consistent checking
-   SELF.StringUtils.ReplaceAll('\', '/')
-   ! Check if it ends with a slash
-   ContentsQueue.IsFolder = Self.StringUtils.EndsWith('\') 
+   ! Same test as ExtractZipFile: ends with a slash, or has the folder attribute
+    i = LEN(FileName)
+    ContentsQueue.IsFolder = CHOOSE(FileName[i] = '/' OR FileName[i] = '\' OR BAND(FileInfo.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, 1, 0)
 
    
     ADD(ContentsQueue)
