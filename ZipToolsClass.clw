@@ -14,9 +14,6 @@
             
             ! Thread procedure
             ProcessFilesThread(STRING pAddr, STRING ThreadNo)
-            GetThreadData(LONG i), *ZipWorkerClass
-            SetThreadData(LONG i, *ZipWorkerClass td)
-            DisposeAllThreadData()
 
 
           END
@@ -146,9 +143,6 @@ ZipToolsClass.Destruct    PROCEDURE()
 !--------------------------------------------------------------------
 ZipToolsClass.Reset    PROCEDURE()
  CODE
- ! Ensure ThreadDataGroup is clean first
- DisposeAllThreadData()
- 
  ! Dispose of existing objects
  DISPOSE(SELF.ZipApi)
  DISPOSE(SELF.Writer)
@@ -256,24 +250,25 @@ i                           LONG
 FilesPerThread              LONG
 ErrorCount                  LONG
 zipFH                       LONG
+AppendMode                  LONG(CZ_ZIP_APPEND_STATUS_CREATE)
+FileHandle                  LONG
 td                          &ZipWorkerClass
+Workers                     QUEUE                    ! this call's workers; never shared with another call
+Ref                           &ZipWorkerClass
+                            END
 ZipMutex                    &IMutex
-CompletedThreads            LONG
+AllCompleted                BYTE
+FilesDone                   LONG
+StartErrors                 LONG                     ! workers that could not be created
+w                           LONG
 ThreadCount                 LONG(8)
-WorkerThreads               LONG,DIM(8)
-NotifyCode                  UNSIGNED
-NotifyThread                LONG
-NotifyParam                 LONG
-ThreadNum                   LONG
-ThreadErrors                LONG
 FileToZip                   CSTRING(FILE:MaxFileName + 1)
-ProgressCounter             LONG
 FileCount                   LONG
 MAX_THREADS                 EQUATE(8)
 UserResponse                LONG
 ZipPath                     CSTRING(FILE:MaxFileName + 1)
 FileUtility                 ZipFileUtilitiesClass
-Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9)
+Window                      WINDOW('Zipping Files'),AT(,,218,72),CENTER,GRAY,FONT('Segoe UI',9),TIMER(10)
                               PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
                             END
 TotalFileSize               ULONG 
@@ -325,9 +320,9 @@ TotalFileSize               ULONG
     OF CZ_ZIP_OVERWRITE_SILENT   ! Overwrite silently
       Self.Trace('CreateZipFile: Overwrite=2 ? Overwriting silently') 
 
-    OF CZ_ZIP_OVERWRITE_APPEND   ! Append mode  left for later implementation
-      Self.Trace('CreateZipFile: Overwrite=3 (Append)  not implemented yet') 
-      ! TODO: implement append if needed
+    OF CZ_ZIP_OVERWRITE_APPEND   ! Add to the existing archive
+      Self.Trace('CreateZipFile: Overwrite=3 (Append) - adding to existing file')
+      AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
     END
   END
 
@@ -335,7 +330,19 @@ TotalFileSize               ULONG
 
   ! Create the ZIP file
   
-  zipFH = SELF.ZipApi.zipOpen(FileToZip, CZ_ZIP_APPEND_STATUS_CREATE)
+  zipFH = SELF.ZipApi.zipOpen(FileToZip, AppendMode)
+  IF zipFH = 0 AND AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP
+    ! The existing file has not been changed. Tell a file that cannot be opened
+    ! for writing (locked, read-only) from one that is not a valid zip.
+    FileHandle = SELF.ZipApi.CreateFile(FileToZip, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, 0)
+    IF FileHandle = CZ_INVALID_HANDLE_VALUE
+      Self.Errors.SetError('CreateZipFile: cannot open existing zip to append', CZ_ZIP_ERR_FILE_OPEN)
+    ELSE
+      SELF.ZipApi.CloseFile(FileHandle)
+      Self.Errors.SetError('CreateZipFile: existing file is not a valid zip', CZ_ZIP_BADZIPFILE)
+    END
+    RETURN 1
+  END
   IF zipFH <= 0
     Self.Errors.SetError('CreateZipFile: zipOpen failed', CZ_ZIP_ERR_CREATE)
     MESSAGE('Failed to create zip file: ' & Options.ZipName, 'Error')
@@ -345,6 +352,7 @@ TotalFileSize               ULONG
   ! Setup Mutex
   ZipMutex &= NewMutex()
   IF ZipMutex &= NULL
+    SELF.ZipApi.zipClose(zipFH, Self.Comment)
     Self.Errors.SetError('CreateZipFile: NewMutex failed', CZ_ZIP_INTERNALERROR)
     MESSAGE('Failed to create mutex', 'Error')
     RETURN 1
@@ -370,9 +378,6 @@ TotalFileSize               ULONG
     FilesPerThread = 1
   END
 
-  CompletedThreads = 0
-  ProgressCounter  = 0
-
   OPEN(Window)
   ErrorCount = 0
   ACCEPT
@@ -394,82 +399,57 @@ TotalFileSize               ULONG
         td &= NEW ZipWorkerClass
         IF td &= NULL
           Self.Trace('Error newing data class')
-          ErrorCount += 1
+          StartErrors += 1
           CYCLE
         END
 
         ! Pass total file size to InitThreadData for better workload distribution
         td.InitThreadData(zipFH, ZipMutex, FileQueue, i, FilesPerThread, ThreadCount, self, TotalFileSize)
-        SetThreadData(i, td)
+        CLEAR(Workers)
+        Workers.Ref &= td
+        ADD(Workers)
 
-        WorkerThreads[i] = START(ProcessFilesThread, 32000, ADDRESS(td), i)
-        IF WorkerThreads[i] = 0
+        IF START(ProcessFilesThread, 32000, ADDRESS(td), i) = 0
+          ! No thread will ever report for this worker, so report for it
           Self.Trace('Failed to start thread ' & i) 
-          ErrorCount += 1
-          CompletedThreads += 1
+          td.ErrorCount += 1
+          td.Completed = TRUE
+          td.Finished  = TRUE
         ELSE
-          Self.Trace('Thread ' & i & ' started with ID ' & WorkerThreads[i]) 
+          Self.Trace('Thread ' & i & ' started') 
         END
       END
 
     OF EVENT:Notify
-      IF NOTIFICATION(NotifyCode, NotifyThread, NotifyParam)
-       ! Debug trace for notification events
-       ! Self.Trace('Notify code:' & NotifyCode & ' ' & NotifyThread)
-        CASE NotifyCode
-        OF CZ_ZIP_NOTIFY:ThreadInitFailed
-          Self.Trace('Notify Thread Init Failed for ')
-          ErrorCount += 1
-          CompletedThreads += 1
-          IF CompletedThreads = ThreadCount
-            BREAK
-          END
-
-        OF CZ_ZIP_NOTIFY:ThreadComplete
-          CompletedThreads += 1
-
-          ThreadNum    = BSHIFT(NotifyParam, -16)       ! upper 16 bits
-          ThreadErrors = BAND(NotifyParam, 0FFFFh)      ! lower 16 bits
-          
-          ! Get thread data to access timing information
-          td &= GetThreadData(ThreadNum)
-          IF NOT td &= NULL
-            Self.Trace('CreateZipFile: Thread ' & ThreadNum & ' completed in ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds')
-          END
-          
-          IF ThreadErrors
-            Self.Trace('CreateZipFile: ****** ' & ThreadNum & |
-              ' completed with ' & ThreadErrors & ' errors (NotifyParam=' & NotifyParam & ')')
-
-            ErrorCount  += ThreadErrors
-          END
-
-          IF CompletedThreads = ThreadCount
-            ! Log timing summary for all threads
-            Self.Trace('CreateZipFile: Thread timing summary:')
-            LOOP i = 1 TO ThreadCount
-              td &= GetThreadData(i)
-              IF NOT td &= NULL
-                Self.Trace('  Thread ' & i & ': ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds, ' & RECORDS(td.FileQueue) & ' files')
-              END
-            END
-            BREAK
-          END
-
-
-        OF CZ_ZIP_NOTIFY:ThreadProgress
-          IF NOT Options.ShowProgress THEN CYCLE.
-          ProgressCounter += 1
-          ?PROGRESS1{PROP:Progress} = ProgressCounter
-          DISPLAY(?PROGRESS1)
-
-        OF CZ_ZIP_NOTIFY:ThreadError
-          Self.Trace('Thread Error') 
-          
-          ErrorCount += 1
-        END
-      END
+      ! Only a wake-up. Notifications go to whichever window is on top of this
+      ! thread, so one can be missed; the results are read from the workers.
     END
+
+    ! Checked on every event, so the timer notices completion when no
+    ! notification arrives (or when no thread could be started at all).
+    DO CheckWorkers
+    IF Options.ShowProgress AND ?PROGRESS1{PROP:Progress} <> FilesDone
+      ?PROGRESS1{PROP:Progress} = FilesDone
+      DISPLAY(?PROGRESS1)
+    END
+    IF AllCompleted THEN BREAK.
+  END
+
+  ! Never go on while a worker thread is running: it uses the zip handle, the
+  ! mutex and its worker object. Normally this is over at once, but ACCEPT can
+  ! also end early, for example when the application is closing.
+  LOOP i = 1 TO RECORDS(Workers)
+    GET(Workers, i)
+    td &= Workers.Ref
+    LOOP UNTIL td.Finished
+      SELF.ZipApi.Sleep(1)
+    END
+    ErrorCount += td.ErrorCount
+    Self.Trace('CreateZipFile: Thread ' & i & ': ' & FORMAT(td.ElapsedTime, @n5.2) & ' seconds, ' & RECORDS(td.FileQueue) & ' files, ' & td.ErrorCount & ' errors')
+  END
+  ErrorCount += StartErrors
+  IF RECORDS(Workers) = 0 AND StartErrors = 0        ! the window never opened
+    ErrorCount += 1
   END
 
   CLOSE(Window)
@@ -480,9 +460,10 @@ TotalFileSize               ULONG
   ! GetErrorMessage() report the real cause (e.g. a file still open for output
   ! -> CZ_ZIP_ERR_FILE_OPEN) instead of leaving the code at 0 (Success).
   IF Self.Errors.GetErrorCode() = CZ_Z_OK
-    LOOP i = 1 TO ThreadCount
-      td &= GetThreadData(i)
-      IF NOT td &= NULL AND NOT td.Errors &= NULL
+    LOOP i = 1 TO RECORDS(Workers)
+      GET(Workers, i)
+      td &= Workers.Ref
+      IF NOT td.Errors &= NULL
         IF td.Errors.GetErrorCode() <> CZ_Z_OK
           Self.Errors.SetError('CreateZipFile: Worker thread ' & i, td.Errors.GetErrorCode())
           BREAK
@@ -491,7 +472,13 @@ TotalFileSize               ULONG
     END
   END
 
-  DisposeAllThreadData()
+  ! Dispose this call's workers
+  LOOP i = 1 TO RECORDS(Workers)
+    GET(Workers, i)
+    td &= Workers.Ref
+    DISPOSE(td)
+  END
+  FREE(Workers)
 
   ! Clean up
   IF NOT ZipMutex &= NULL
@@ -499,7 +486,13 @@ TotalFileSize               ULONG
     ZipMutex &= NULL
   END
 
-  SELF.ZipApi.zipClose(zipFH, Self.Comment)
+  ! zipClose writes the central directory: if it fails the archive is unreadable
+  IF SELF.ZipApi.zipClose(zipFH, Self.Comment) <> CZ_ZIP_OK
+    ErrorCount += 1
+    IF Self.Errors.GetErrorCode() = CZ_Z_OK          ! keep an earlier write error: it is the cause
+      Self.Errors.SetError('CreateZipFile: zipClose failed', CZ_ZIP_ERR_FILE_CLOSE)
+    END
+  END
 
   ! Final safety net: if errors were counted (e.g. a worker thread failed to
   ! start) but no specific error code was captured, set a generic one so a
@@ -510,7 +503,16 @@ TotalFileSize               ULONG
 
   Self.Trace('CreateZipFile: End')
   RETURN ErrorCount
-  
+
+CheckWorkers ROUTINE
+  AllCompleted = CHOOSE(RECORDS(Workers) + StartErrors >= ThreadCount, TRUE, FALSE)
+  FilesDone = 0
+  LOOP w = 1 TO RECORDS(Workers)
+    GET(Workers, w)
+    td &= Workers.Ref
+    IF NOT td.Completed THEN AllCompleted = FALSE.
+    FilesDone += td.FilesDone
+  END
 
   
 !--------------------------------------------------------------------
@@ -694,7 +696,6 @@ Result                  LONG
 ThreadContext           &ZipWorkerClass
 CMsg                    CSTRING(256)
 ThreadNum               LONG
-NotifyParam             LONG
 ProcessedFiles          LONG
 RecordQueueCount        LONG
 UncSize                 ULONG
@@ -721,8 +722,13 @@ FileExt                 CSTRING(10)  ! For storing file extension
   ! Convert the address string to a reference to the ZipWorkerClass
   ThreadContext &= pAddr + 0
   
-  IF ThreadContext &= NULL OR ThreadContext.FileQueue &= NULL
-    NOTIFY(CZ_ZIP_NOTIFY:ThreadInitFailed, THREAD(), 0)
+  IF ThreadContext &= NULL THEN RETURN.  ! cannot happen: the caller only starts existing workers
+  
+  ! A failed NEW leaves one of these NULL
+  IF ThreadContext.FileQueue &= NULL OR ThreadContext.ZipApi &= NULL OR ThreadContext.Writer &= NULL OR |
+     ThreadContext.Errors &= NULL OR ThreadContext.StringUtils &= NULL
+    ThreadContext.ErrorCount += 1
+    DO SignalDone
     RETURN
   END
   
@@ -738,7 +744,7 @@ FileExt                 CSTRING(10)  ! For storing file extension
   
   RecordQueueCount = RECORDS(ThreadContext.FileQueue)
   IF RecordQueueCount = 0
-    NOTIFY(CZ_ZIP_NOTIFY:ThreadComplete, ThreadContext.CallerThread, ThreadContext.ThreadNumber * 65536)
+    DO SignalDone
     RETURN
   END
   
@@ -827,7 +833,8 @@ FileExt                 CSTRING(10)  ! For storing file extension
     ELSE
       FileSize = ThreadContext.ZipApi.GetFileSize(FileHandle)
       IF FileSize = 4294967295
-        Err = ThreadContext.ZipApi.GetLastError()
+        Err = ThreadContext.ZipApi.GetLastError()      ! before CloseFile can change it
+        ThreadContext.ZipApi.CloseFile(FileHandle)
         ThreadContext.Trace('GetFileSize failed, Err=' & Err & ' File=' & czFileName)
         Result = CZ_ZIP_ERR_FILE_READ
       ELSE
@@ -860,7 +867,7 @@ FileExt                 CSTRING(10)  ! For storing file extension
    IF Result <> 0
      ThreadContext.Errors.SetError('CreateZipFile: Thread encountered an error while compressing file ', Result)
      ThreadContext.ErrorCount += 1
-     NOTIFY(CZ_ZIP_NOTIFY:ThreadError, ThreadContext.CallerThread, i)
+     ThreadContext.FilesDone += 1
      CYCLE
    END
    
@@ -911,12 +918,12 @@ FileExt                 CSTRING(10)  ! For storing file extension
    END
    
    IF Result <> 0
+     ThreadContext.Errors.SetError('CreateZipFile: Thread failed to write ' & ThreadContext.FileQueue.ZipFileName, Result)
      ThreadContext.ErrorCount += 1
-     NOTIFY(CZ_ZIP_NOTIFY:ThreadError, ThreadContext.CallerThread, i)
    END
    
    ProcessedFiles += 1
-   NOTIFY(CZ_ZIP_NOTIFY:ThreadProgress, ThreadContext.CallerThread, i)
+   ThreadContext.FilesDone += 1          ! shown by the caller's timer
  END  ! End of LOOP i = 1 TO RecordQueueCount
  
  ! Record thread end time and calculate elapsed time
@@ -927,90 +934,11 @@ FileExt                 CSTRING(10)  ! For storing file extension
  ThreadContext.Trace('Thread ' & ThreadNum & ' elapsed time: ' & FORMAT(ThreadContext.ElapsedTime, @n5.2) & ' seconds')
  ThreadContext.Trace('Thread ' & ThreadNum & ' processed ' & ProcessedFiles & ' files')
  
- ! Include timing info in the notification
- NotifyParam = BSHIFT(ThreadContext.ThreadNumber,16) + BAND(ThreadContext.ErrorCount,0FFFFh)
- NOTIFY(CZ_ZIP_NOTIFY:ThreadComplete, ThreadContext.CallerThread, NotifyParam)
+ DO SignalDone
  RETURN
-!--------------------------------------------------------------------
-! GetThreadData - Retrieves the thread data for a specific thread
-!
-! Parameters:
-!   i - Thread index (1-based)
-!
-! Returns:
-!   Reference to the ZipWorkerClass object for the specified thread
-!--------------------------------------------------------------------
-GetThreadData PROCEDURE(LONG i)
-  CODE
-  CASE i
-  OF 1 ; RETURN ThreadDataGroup.Ref1
-  OF 2 ; RETURN ThreadDataGroup.Ref2
-  OF 3 ; RETURN ThreadDataGroup.Ref3
-  OF 4 ; RETURN ThreadDataGroup.Ref4
-  OF 5 ; RETURN ThreadDataGroup.Ref5
-  OF 6 ; RETURN ThreadDataGroup.Ref6
-  OF 7 ; RETURN ThreadDataGroup.Ref7
-  OF 8 ; RETURN ThreadDataGroup.Ref8
-  ELSE ; RETURN NULL
-  END
 
-!--------------------------------------------------------------------
-! SetThreadData - Sets the thread data for a specific thread
-!
-! Parameters:
-!   i - Thread index (1-based)
-!   td - Reference to the ZipWorkerClass object to store
-!--------------------------------------------------------------------
-SetThreadData PROCEDURE(LONG i, *ZipWorkerClass td)
-  CODE
-  CASE i
-  OF 1 ; ThreadDataGroup.Ref1 &= td
-  OF 2 ; ThreadDataGroup.Ref2 &= td
-  OF 3 ; ThreadDataGroup.Ref3 &= td
-  OF 4 ; ThreadDataGroup.Ref4 &= td
-  OF 5 ; ThreadDataGroup.Ref5 &= td
-  OF 6 ; ThreadDataGroup.Ref6 &= td
-  OF 7 ; ThreadDataGroup.Ref7 &= td
-  OF 8 ; ThreadDataGroup.Ref8 &= td
-  END
-
-!--------------------------------------------------------------------
-! DisposeAllThreadData - Cleans up all thread data objects
-!
-! This procedure disposes of all ZipWorkerClass objects stored in the
-! ThreadDataGroup to prevent memory leaks when threads complete.
-!--------------------------------------------------------------------
-DisposeAllThreadData  PROCEDURE()
-  CODE
-  IF NOT ThreadDataGroup.Ref1 &= NULL
-    DISPOSE(ThreadDataGroup.Ref1)
-    ThreadDataGroup.Ref1 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref2 &= NULL
-    DISPOSE(ThreadDataGroup.Ref2)
-    ThreadDataGroup.Ref2 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref3 &= NULL
-    DISPOSE(ThreadDataGroup.Ref3)
-    ThreadDataGroup.Ref3 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref4 &= NULL
-    DISPOSE(ThreadDataGroup.Ref4)
-    ThreadDataGroup.Ref4 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref5 &= NULL
-    DISPOSE(ThreadDataGroup.Ref5)
-    ThreadDataGroup.Ref5 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref6 &= NULL
-    DISPOSE(ThreadDataGroup.Ref6)
-    ThreadDataGroup.Ref6 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref7 &= NULL
-    DISPOSE(ThreadDataGroup.Ref7)
-    ThreadDataGroup.Ref7 &= NULL
-  END
-  IF NOT ThreadDataGroup.Ref8 &= NULL
-    DISPOSE(ThreadDataGroup.Ref8)
-    ThreadDataGroup.Ref8 &= NULL
-  END
+SignalDone ROUTINE
+  ThreadContext.Completed = TRUE
+  NOTIFY(CZ_ZIP_NOTIFY:ThreadComplete, ThreadContext.CallerThread, ThreadContext.ThreadNumber)
+  ! Must be the very last use of ThreadContext: the caller may dispose it now
+  ThreadContext.Finished = TRUE

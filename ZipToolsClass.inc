@@ -89,15 +89,3 @@ CreateZipFile   PROCEDURE(*ZipQueueType FileQueue, *ZipOptionsType Options),LONG
 Reset           PROCEDURE()
               END
 
-
-
-ThreadDataGroup   GROUP
-Ref1                &ZipWorkerClass
-Ref2                &ZipWorkerClass
-Ref3                &ZipWorkerClass
-Ref4                &ZipWorkerClass
-Ref5                &ZipWorkerClass
-Ref6                &ZipWorkerClass
-Ref7                &ZipWorkerClass
-Ref8                &ZipWorkerClass
-                  END
