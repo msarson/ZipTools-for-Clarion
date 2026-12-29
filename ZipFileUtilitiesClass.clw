@@ -61,7 +61,7 @@ attrib                            BYTE
   IF Pos  ! Multi-Selected files
     ASSERT(Pos > 1)
     Path = Found[1 : Pos-1]
-    IF SELF.ZipApi.LastBackslash(Path) <> LEN(Path)
+    IF Path <> '' AND NOT SELF.ZipApi.EndsInBackslash(Path)
       Path = Path & '\'
     END
 
@@ -136,7 +136,7 @@ Pos                             LONG,AUTO
 
   CODE
   IF FolderPath = '' THEN RETURN.  ! No folder: leave FileQueue and BaseFolder as they are
-  IF SELF.ZipApi.LastBackslash(FolderPath) <> LEN(CLIP(FolderPath))
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(FolderPath))
     FolderPath = CLIP(FolderPath) & '\'
   END
   FolderPath = SELF.StringUtils.ResolvePath(FolderPath)   ! C:\a\b\.. is C:\a, whose name is "a"
@@ -221,7 +221,7 @@ SlashPos                            LONG,AUTO
   FileCount = 0
   
   ! Ensure folder path ends with a backslash - simplified
-  IF SELF.ZipApi.LastBackslash(FolderPath) <> LEN(CLIP(FolderPath))
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(FolderPath))
     FolderPath = CLIP(FolderPath) & '\'
   END
   

@@ -425,12 +425,10 @@ Result            LONG,AUTO
 
 ! TRUE if an entry name ends in a slash or backslash, which means it is a folder
 ZipReaderClass.EndsInSlash PROCEDURE(*CSTRING EntryName)
-i                 LONG,AUTO
   CODE
-  i = LEN(EntryName)
-  IF i = 0 THEN RETURN FALSE.
-  IF EntryName[i] = '/' THEN RETURN TRUE.
-  RETURN CHOOSE(EntryName[i] = '\' AND SELF.ZipApi.IsCharStart(EntryName, i), TRUE, FALSE)
+  IF LEN(EntryName) = 0 THEN RETURN FALSE.
+  IF EntryName[LEN(EntryName)] = '/' THEN RETURN TRUE.
+  RETURN SELF.ZipApi.EndsInBackslash(EntryName)
 
 !--------------------------------------------------------------------
 ! GetEntryTarget - Works out where a ZIP entry may be written
@@ -472,6 +470,13 @@ i                 LONG,AUTO
   IF NameStart > NameLen THEN RETURN TRUE.          ! Nothing to write
   ! Windows cannot open longer paths, and a truncated one is another file
   IF LEN(OutputDir) + NameLen - NameStart + 1 >= FILE:MaxFilePath THEN RETURN FALSE.
+  ! On a double-byte code page Windows turns a name with invalid bytes into another
+  ! one: it can drop the last byte, or see a second byte as a character of its own.
+  ! 129 is a first byte on all of these code pages, and on no other
+  IF NOT SELF.ZipApi.IsCharStart('<129>\', 2)
+    RawPath = EntryName[NameStart : NameLen]
+    IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
+  END
 
   PartStart = NameStart
   LOOP i = NameStart TO NameLen + 1
@@ -494,8 +499,9 @@ i                 LONG,AUTO
         END
         IF (PartName[1:3] = 'COM' OR PartName[1:3] = 'LPT') AND PartName[4] <> '' AND PartName[8 : SIZE(PartName)] = ''
           ! Windows also accepts superscript 1, 2 and 3. Their codes differ for each code
-          ! page, some with two bytes, so look at the character in code page 1252
-          OneChar = CLIP(PartName[4 : 7])
+          ! page, some with two bytes, so look at the character in code page 1252. Take it
+          ! from EntryName: UPPER can change the second byte
+          OneChar = EntryName[PartStart+3 : PartStart+LEN(CLIP(PartName))-1]
           IF SELF.ZipApi.ConvertName(CZ_CP_ACP, 1252, OneChar, Converted) AND LEN(Converted) = 1
             IF INSTRING(Converted, '123456789<185,178,179>', 1, 1) THEN RETURN FALSE.
           END
@@ -504,10 +510,6 @@ i                 LONG,AUTO
       PartStart = i + 1
     ELSIF VAL(EntryName[i]) < 32 OR INSTRING(EntryName[i], ':*?"<<>|\', 1, 1)
       IF SELF.ZipApi.IsCharStart(EntryName, i) THEN RETURN FALSE.   ! Drive, stream or invalid character
-      ! Second byte of a character. In a name with invalid characters, Windows may
-      ! see this byte as a character of its own
-      RawPath = EntryName[NameStart : NameLen]
-      IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, RawPath, Converted) THEN RETURN FALSE.
     END
   END
 

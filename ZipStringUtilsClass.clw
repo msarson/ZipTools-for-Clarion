@@ -159,7 +159,7 @@ NormalizedPath STRING(FILE:MaxFilePath)
   END
 
   ! Check if path already ends with a backslash
-  IF SELF.ZipApi.LastBackslash(NormalizedPath) <> LEN(CLIP(NormalizedPath))
+  IF NOT SELF.ZipApi.EndsInBackslash(CLIP(NormalizedPath))
     RETURN CLIP(NormalizedPath) & '\'
   END
   RETURN CLIP(NormalizedPath)

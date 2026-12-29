@@ -588,7 +588,8 @@ RetValue                        LONG,AUTO
 ! has separate accents too.
 !
 ! Parameters:
-!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM or CZ_CP_UTF8
+!   FromCodePage, ToCodePage - CZ_CP_ACP, CZ_CP_OEM, CZ_CP_UTF8 or the number of
+!                              any other Windows code page, such as 1252
 !   Source - The name to convert
 !   Dest   - Receives the converted name
 !
@@ -929,8 +930,8 @@ ZipApiWrapper.UpperCase   PROCEDURE(*CSTRING AnyName)
 !
 ! On Japanese, Chinese and Korean code pages the second byte of a character can
 ! have the value of a backslash or a |. Every search for one of those must use
-! this method, or FindText or LastBackslash. The second byte is never below 40h,
-! so slashes, dots and colons can be searched for in the normal way.
+! this method, or FindText, LastBackslash or EndsInBackslash. The second byte is
+! never below 40h, so slashes, dots and colons can be searched for in the normal way.
 !
 ! The bytes just before Pos that can be a first byte are counted: whatever comes
 ! before them ends a character, so they pair up from there, and with an odd
@@ -959,7 +960,10 @@ Pos                     LONG,AUTO
   LOOP
     Pos = INSTRING(Find, AnyText, 1, Pos + 1)
     IF Pos = 0 THEN RETURN 0.
-    IF SELF.IsCharStart(AnyText, Pos) THEN RETURN Pos.
+    IF NOT SELF.IsCharStart(AnyText, Pos) THEN CYCLE.
+    ! The match must not end inside a character either
+    IF Pos + LEN(Find) > LEN(AnyText) THEN RETURN Pos.
+    IF SELF.IsCharStart(AnyText, Pos + LEN(Find)) THEN RETURN Pos.
   END
 
 ! Position of the last backslash in a path, or 0
@@ -970,6 +974,13 @@ i                       LONG,AUTO
     IF Path[i] = '\' AND SELF.IsCharStart(Path, i) THEN RETURN i.
   END
   RETURN 0
+
+! TRUE if the last character is a backslash. Trailing spaces count: CLIP a STRING first
+ZipApiWrapper.EndsInBackslash PROCEDURE(STRING Path)
+  CODE
+  IF LEN(Path) = 0 THEN RETURN FALSE.
+  IF Path[LEN(Path)] <> '\' THEN RETURN FALSE.
+  RETURN SELF.IsCharStart(Path, LEN(Path))
 
 ZipApiWrapper.GetCurrentDirectory PROCEDURE(ULONG nBufferLength, *CSTRING lpBuffer)
 RetValue                            ULONG
