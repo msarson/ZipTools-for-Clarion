@@ -20,6 +20,7 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
   - `ZipName`: Name of the ZIP file to create
   - `Threads`: Number of worker threads, 1 to 8. A new options group has 0, which means 1 thread. `Reset` sets `MyZip.Options.Threads` to 8
   - `Password`: Optional password for encryption
+  - `Encryption`: How the password encrypts: `CZ_ZIP_ENCRYPT_ZIPCRYPTO` (0, the default) or `CZ_ZIP_ENCRYPT_AES256` (1). See [AES](#aes)
   - `Overwrite`: Overwrite behavior (0=Ask, 1=Fail, 2=Overwrite, 3=Append)
   - `ShowProgress`: Whether to show progress window
   - `Comment`: Optional ZIP comment, up to 511 characters. If blank, the `Comment` property is used. When appending with both blank, the comment already in the ZIP is kept
@@ -42,7 +43,43 @@ CreateZipFile(*ZipQueueType FileQueue, *ZipOptionsType Options)
 
 **Names:** they are stored as UTF-8. This works in every Clarion version and needs no Clarion Unicode support. On the PC, a name is limited to the characters of the Windows language setting; other names give error -214. In Clarion 12 versions with `USTRING`, [ZipToolsWClass](ZipToolsWClass.md) has no such limit. ZIPs made by earlier versions of this library keep their names correct only on a PC with the same language setting.
 
-**Passwords:** ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported. A password of only spaces is refused with error -209. Folders and empty files are stored without encryption, because they have no data.
+**Passwords:** by default a password encrypts with ZipCrypto. That is weak protection. Do not rely on it for sensitive data: use [AES](#aes). A password of only spaces is refused with error -209. Folders are stored without encryption, because they have no data. With ZipCrypto the same is true for empty files.
+
+### AES
+
+```clarion
+ZipOpts.Password = 'a long password that is hard to guess'
+ZipOpts.Encryption = CZ_ZIP_ENCRYPT_AES256
+MyZip.CreateZipFile(FileQ, ZipOpts)
+```
+
+This encrypts each file with AES-256. Extracting and testing need no setting: they recognize AES, also AES-128 and AES-192 of other ZIP programs. One ZIP can have files with AES, with ZipCrypto and without a password.
+
+**Before you use it:**
+- `ZipOptionsType` is longer than in version 1.7.0. Compile all programs and DLLs that use the library again, together.
+- The program that opens the ZIP must support AES in ZIP files. We do not expect that Windows Explorer can open these ZIPs; this was not tested. For such programs, use the default.
+- Windows does the encryption, with `bcrypt.dll`. If that or one of the ZIP DLLs lacks a function for AES, the error is -213 and no ZIP is made.
+
+**What is not protected:**
+- The names, sizes, dates and attributes of the files, the names of folders, and the comment. Everyone can read them without the password.
+- The list of files. Someone without the password can remove files, change names and dates, or add files that are not encrypted. The contents of a file cannot be changed without an error when it is extracted.
+- A password that is easy to guess. The ZIP format makes only 1000 rounds of the key calculation, which is few today. Use a long password.
+
+**The password:**
+- With `Encryption = CZ_ZIP_ENCRYPT_AES256` a blank password gives -209. The ZIP is never made with other encryption than you asked for.
+- Spaces at the end do not count, as for ZipCrypto.
+- More than 99 characters are allowed, but some other ZIP programs may refuse such a password.
+- It is used in the Windows code page. Use only plain ASCII characters if the ZIP goes to another PC or another program. When extracting, the password is also tried as UTF-8, and with its spaces at the end.
+
+**Errors when extracting or testing:**
+- -209: the ZIP needs a password and there is none.
+- `CZ_ZIP_ERR_PASSWORD` (-217): the password is wrong. The extraction stops. One in 65536 wrong passwords is not noticed at once, and then gives -206.
+- -206: the data of a file is damaged or was changed. That file is not written, and the other files are still extracted.
+- -103: the ZIP says something about the encryption that cannot be right.
+
+**Speed:** AES takes about as long as ZipCrypto for large files. Making the key takes about 4 ms for each file on one thread, so many small files take longer. More threads help when creating.
+
+**If the last step fails:** when all files are written, `CreateZipFile` goes through the ZIP once more to mark the files as AES. This takes a fraction of a second and cannot be cancelled. If it fails, the error is -1005 and a ZIP that was being replaced stays as it was. If it fails or the program ends there with a new ZIP, or a ZIP that was added to, some files are not marked yet. This library can still read them, with the password, but other programs cannot. Add any file to that ZIP with `CZ_ZIP_OVERWRITE_APPEND`, and all files are marked.
 
 <!-- Note: The CreateZipFileMultiThreaded and CreatePasswordProtectedZip methods have been replaced by the more flexible CreateZipFile method with the Options parameter -->
 
@@ -186,7 +223,7 @@ END
 
 **Returns:** 0 if every file is good, otherwise the error code that extracting that file gives. The test stops at the first damaged file, and `ErrorFile` is its name. It is blank if the ZIP itself cannot be opened or its list of files is damaged.
 
-- A ZIP with a password needs the password: a missing one gives -209, a wrong one is reported as damage.
+- A ZIP with a password needs the password: a missing one gives -209. A wrong one gives -217 with AES, and is reported as damage with ZipCrypto.
 - The number of files must be what the ZIP says: if not, the error is -103. The number is not checked if the end of the ZIP is in a form that this library does not know.
 - Not checked: names, so a ZIP can be good and still have a name that `ExtractZipFile` refuses, and folder entries without data. If `zlibwapi.dll` does not have the function `unzGetCurrentFileInfo64`, a size that is wrong by exactly 4 GB is not noticed.
 - If the program closes before the end, the result is -215.

@@ -104,6 +104,7 @@ The zLib return codes also have messages: `CZ_Z_STREAM_END` (1), `CZ_Z_NEED_DICT
 - `CZ_ZIP_ERR_NAME` (-214): File name cannot be converted between code pages, or is too long
 - `CZ_ZIP_ERR_CANCELLED` (-215): The operation was cancelled
 - `CZ_ZIP_ERR_NOT_FOUND` (-216): A pattern or a file given to `ExtractFiles` is not in the ZIP
+- `CZ_ZIP_ERR_PASSWORD` (-217): The password is wrong. Only for files with AES
 
 ### ZipFileManager Error Codes
 - `CZ_ZIP_ERR_CREATE` (-1001): Failed to create ZIP

@@ -50,7 +50,7 @@ ExtractZipFile(*UnzipOptionsType Options)
 
 **Returns:** 0 on success, error code on failure
 
-Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese, Korean or UTF-8 code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Extracting a password-protected ZIP needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
+Extracted files get the date and time stored in the ZIP. An entry that would be written outside the output folder is refused (-206). On a Japanese, Chinese, Korean or UTF-8 code page, so is a name with bytes that are not a character there. A name the PC cannot use gives -214. Files with AES are recognized: see [AES](ZipToolsClass.md#aes). Extracting a ZIP with a ZipCrypto password needs the `zlibwapi.dll` shipped with this library or another recent one: it does not work with the older (2010) DLL.
 
 The progress window has a Cancel button. A cancelled extraction returns -215: extracted files stay, and the file in progress is not written. To cancel from code, or to leave the button out, use `ZipToolsClass`: see [Cancelling](ZipToolsClass.md#cancelling). If the program closes while extracting, the result is also -215.
 
@@ -90,7 +90,7 @@ GetZipContents(*STRING ZipFileName, *ZipQueueType ContentsQueue)
 The queue is emptied first. For each entry:
 - `ZipFileName` is the name in the ZIP, and `IsFolder` is 1 for a folder.
 - `ZipFileDate` and `ZipFileTime` are Clarion date and time values, 0 if the ZIP holds no valid date.
-- `crc` is 8 hex digits.
+- `crc` is 8 hex digits. For a file with AES it is usually 0, and the compression method is 99: that is how the ZIP format stores AES.
 - `compressed_size` and `uncompressed_size` are 32-bit: they are not correct for files of 4 GB or more.
 
 A damaged ZIP list is an error: the method returns FALSE and the queue may hold only part of the list. A name too long for the queue is left out, with error -214, and the method returns FALSE.

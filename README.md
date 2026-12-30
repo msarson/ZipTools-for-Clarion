@@ -189,7 +189,7 @@ The library uses two main options structures to control ZIP operations:
 ### Key Features
 
 - **Multi-threaded compression** for improved performance
-- **Password protection** for secure archives
+- **Password protection** with AES-256, or with ZipCrypto for programs that cannot read AES
 - **Progress reporting** with customizable UI
 - **Extracting only the files you choose**, with a pattern or a queue
 - **Testing a ZIP** without extracting it
@@ -206,6 +206,7 @@ ZipOpts LIKE(ZipOptionsType)
 ZipOpts.ZipName = 'C:\Output\MyArchive.zip'  ! Name of the ZIP file to create
 ZipOpts.Threads = 8                          ! Number of worker threads, 1-8 (left at 0: 1)
 ZipOpts.Password = 'SecretPassword'          ! Optional password for encryption
+ZipOpts.Encryption = CZ_ZIP_ENCRYPT_AES256   ! With a password: AES-256 (left at 0: ZipCrypto)
 ZipOpts.Overwrite = CZ_ZIP_OVERWRITE_ASK     ! Overwrite behavior
 ZipOpts.ShowProgress = TRUE                  ! Whether to show progress window
 ZipOpts.Comment = 'Archive created by ZipToolsClass'  ! Optional ZIP comment
@@ -271,7 +272,9 @@ END
 
 ### Passwords
 
-ZIP passwords (ZipCrypto) are weak protection. Do not rely on them for sensitive data. AES encryption is not supported.
+By default a password encrypts with ZipCrypto. Almost every ZIP program can read that, but it is weak protection. Do not rely on it for sensitive data.
+
+Set `ZipOpts.Encryption = CZ_ZIP_ENCRYPT_AES256` to encrypt with AES-256. The program that opens the ZIP must support AES too. We do not expect that Windows Explorer can open these ZIPs; this was not tested. File names, sizes and dates are never encrypted. Extracting recognizes AES by itself. See [AES](docs/ZipToolsClass.md#aes).
 
 ### UnzipOptionsType
 
@@ -374,7 +377,7 @@ To add ZipToolsClass to a hand-coded project (with no APP and hence no Global Ex
 
 This library contains an updated version of zlib1.dll and zlibwapi.dll. Some third-party tools (like StringTheory from CapeSoft) contain an earlier version of these DLLs in the clarion\accessories\bin directory. If you are adding this library to your application, be aware that the shipping DLLs may be overwritten by the older version when deploying your application.
 
-The library also loads the older versions, so no static library files (zlib1.lib and zlibwapi.lib) are needed. However, **extracting password-protected ZIPs does not work with the older (2010) `zlibwapi.dll`**; creating them does.
+The library also loads the older versions, so no static library files (zlib1.lib and zlibwapi.lib) are needed. However, **extracting ZIPs with a ZipCrypto password does not work with the older (2010) `zlibwapi.dll`**; creating them does. AES works in both directions.
 
 ### Testing
 
@@ -384,7 +387,7 @@ The repository includes a ZipClassTesting solution that can be used for testing 
 
 **Capesoft StringTheory**: Some third-party tools, specifically Capesoft StringTheory, ship with zLib version 1.2.8. ZipTools can use these DLLs, with these limits:
 
-- Extracting password-protected ZIPs does not work with the older (2010) `zlibwapi.dll`
+- Extracting ZIPs with a ZipCrypto password does not work with the older (2010) `zlibwapi.dll`. AES does work
 - Storing files of 4 GB or more may need a newer `zlibwapi.dll` (error -1009)
 - Performance improvements and bug fixes of newer versions won't be present
 

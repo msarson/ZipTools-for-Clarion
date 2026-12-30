@@ -2,6 +2,22 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
+## [Unreleased]
+
+### ⚠️ Breaking Changes ⚠️
+- `ZipOptionsType` and `ZipOptionsWType` have a new field `Encryption` at the end, so they are longer. **Compile all programs and DLLs that use the library again, together** (#42)
+- There is a new class file: add `ZipAesClass.inc` and `ZipAesClass.clw` to the folder with the other files of the library (#42)
+- An entry with AES now needs the right password: a missing one gives -209 and a wrong one the new error `CZ_ZIP_ERR_PASSWORD` (-217). Before, every entry with AES gave an error (#42)
+- An entry whose local header has the extra field for AES, but whose record in the list of files has not, is refused with error -103 (#42)
+- A class derived from one of these classes may need another name for a member that is now in the class itself (#42):
+  - `ZipWriterClass`: `FinishAes`, `FindAesField`, `Aes`, `CheckEncryption`, `AddAesFile`, `OpenAesEntry`, `CloseAesEntry`, `WriteAesPieces`. `ReadEnd`, `ReadAt` and `GetNumber` are no longer private
+  - `ZipApiWrapper`: `CanUseAes`, `zipCloseFileInZipRaw64`, `unzGetLocalExtrafield`, `unzGetRecordPos`, `inflateInit2_`, `inflate`, `inflateEnd`
+
+### Added
+- Create ZIPs with AES-256: set `Encryption` in the options to `CZ_ZIP_ENCRYPT_AES256`. The default is still ZipCrypto. See [AES](docs/ZipToolsClass.md#aes) (#42)
+- Extract, test and add to ZIPs with AES-128, AES-192 and AES-256, also from other ZIP programs. This needs no setting (#42)
+- `ZipWriterClass.FinishAes`, for programs that call `AddFileToZip` or `WritePrecompressedToZip` themselves with AES (#42)
+
 ## [1.7.0] - 2026-12-30
 
 ### ⚠️ Breaking Changes ⚠️
