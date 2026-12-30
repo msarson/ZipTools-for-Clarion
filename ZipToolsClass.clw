@@ -716,6 +716,9 @@ RunWorkers ROUTINE
           td.ErrorCount += 1
           td.Finished = TRUE
         ELSE
+          ! Let it run now. If ACCEPT does that, the runtime still uses the data of the
+          ! thread afterwards, and crashes if the thread has already ended
+          RESUME(Workers.ThreadNo)
           Self.Trace('Thread ' & i & ' started') 
         END
       END
@@ -738,15 +741,8 @@ RunWorkers ROUTINE
 
   ! Never go on while a worker thread is running: it uses the zip handle, the
   ! mutex and its worker object. Normally this is over at once, but ACCEPT can
-  ! also end early, for example when the application is closing. Then a thread that
-  ! was just started has to be resumed: normally it only begins to run in ACCEPT.
-  IF NOT AllFinished
-    LOOP i = 1 TO RECORDS(Workers)
-      GET(Workers, i)
-      td &= Workers.Ref
-      IF NOT td.Finished THEN RESUME(Workers.ThreadNo).
-    END
-  END
+  ! also end early, for example when the application is closing. The threads do not
+  ! need ACCEPT to run.
   LOOP i = 1 TO RECORDS(Workers)
     GET(Workers, i)
     td &= Workers.Ref
