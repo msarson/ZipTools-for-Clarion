@@ -112,6 +112,7 @@ UseCode                     LONG
   OF CZ_ZIP_ERR_FILE_EXISTS2   ; ErrorString = 'File exists and the user cancelled'
   OF CZ_ZIP_ERR_CANCELLED      ; ErrorString = 'Cancelled'
   OF CZ_ZIP_ERR_NOT_FOUND      ; ErrorString = 'File not found in the ZIP'
+  OF CZ_ZIP_ERR_PASSWORD       ; ErrorString = 'Wrong password'
 
   ! Legacy error codes
   OF CZ_InputFileError         ; ErrorString = 'Input file error'

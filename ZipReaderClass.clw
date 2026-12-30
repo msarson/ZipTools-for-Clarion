@@ -34,6 +34,507 @@ UZ_SHOWN_NAME              EQUATE(20000) ! Bytes shown of a name that is too lon
   **u**
 
 !====================================================================
+! AesReaderType - Reads entries with AES, only for ReadEntries
+!
+! The DLL refuses method 99, so this opens the ZIP a second time and reads the entry
+! itself. Everything in the ZIP can be wrong, by accident or on purpose. So nothing is
+! used before it is checked, and the directory and the local header must agree.
+!====================================================================
+AesRangeQueue     QUEUE,TYPE
+Start               REAL                       ! First byte of an entry, from the start of the file
+Stop                REAL                       ! First byte after it
+                  END
+
+AesReaderType     CLASS,TYPE
+ZipApi              &ZipApiWrapper
+Writer              &ZipWriterClass            ! It knows how a directory is built
+Aes                 &ZipAesClass
+ZipPath             CSTRING(CZ_NAME_SIZE)
+hFile               LONG(CZ_INVALID_HANDLE_VALUE)
+EndKnown            BYTE                       ! ZipEnd is filled in
+ZipEnd              LIKE(ZipEndType)
+Record              &STRING                    ! Directory record of the entry, and later the extra field in it
+Header              &STRING                    ! Local header of the entry
+InBuf               &STRING                    ! Encrypted data. Then decrypted, for inflate
+Ranges              &AesRangeQueue             ! The entries that were read, to find overlap
+GoodPassword        LONG                       ! Form of the password that was right for the last entry
+! The open entry
+Method              LONG                       ! Of the data after decryption: 0 or 8
+Version             LONG                       ! 1 = with a CRC, 2 = without
+Strength            LONG
+DataPos             REAL                       ! Next byte to read
+Left                REAL                       ! Encrypted bytes after that, without the code
+FullSize            REAL                       ! Size of the file
+Total               REAL                       ! Bytes of it that were given to the caller
+Crc                 ULONG
+WantedCrc           ULONG
+StreamOpen          BYTE
+StreamEnd           BYTE
+zs                  LIKE(z_stream_s_type)
+Construct           PROCEDURE()
+Destruct            PROCEDURE()
+Init                PROCEDURE(*ZipApiWrapper Api, *CSTRING AnyPath)
+Prepare             PROCEDURE(),LONG
+OpenFile            PROCEDURE(),BYTE
+IsAes               PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo),BYTE
+IsAesInside         PROCEDURE(LONG unzFH),BYTE
+Open                PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING Password, *REAL EntrySize),LONG
+CheckHeaders        PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo),BYTE
+Zip64Value          PROCEDURE(*STRING Buf, LONG First, LONG Last, LONG Number),REAL
+FindKey             PROCEDURE(*CSTRING Password),LONG
+Read                PROCEDURE(*STRING Buf),LONG
+Check               PROCEDURE(),LONG
+Close               PROCEDURE()
+                  END
+
+!--------------------------------------------------------------------
+! AesReaderType methods
+!--------------------------------------------------------------------
+AesReaderType.Construct PROCEDURE()
+  CODE
+
+AesReaderType.Destruct PROCEDURE()
+  CODE
+  SELF.Close()
+  IF SELF.hFile <> CZ_INVALID_HANDLE_VALUE THEN SELF.ZipApi.CloseFile(SELF.hFile).
+  DISPOSE(SELF.Record)
+  DISPOSE(SELF.Header)
+  DISPOSE(SELF.InBuf)
+  IF NOT SELF.Ranges &= NULL
+    FREE(SELF.Ranges)
+    DISPOSE(SELF.Ranges)
+  END
+  DISPOSE(SELF.Aes)
+  DISPOSE(SELF.Writer)
+
+! Only keeps the full path: a ZIP without AES costs nothing more
+AesReaderType.Init PROCEDURE(*ZipApiWrapper Api, *CSTRING AnyPath)
+PathLength        LONG,AUTO
+  CODE
+  SELF.ZipApi &= Api
+  PathLength = Api.GetFullPathName(AnyPath, SELF.ZipPath)
+  IF PathLength = 0 OR PathLength >= SIZE(SELF.ZipPath) THEN SELF.ZipPath = AnyPath.
+
+! Gets what is needed to read entries, once. Returns 0 or an error
+AesReaderType.Prepare PROCEDURE()
+  CODE
+  IF SELF.Writer &= NULL
+    SELF.Writer &= NEW ZipWriterClass
+    IF SELF.Writer &= NULL THEN RETURN CZ_ZIP_ERR_ALLOC.
+    COMPILE('**u**',_USTRING_)
+    SELF.Writer.ZipApi.Utf8Names = SELF.ZipApi.Utf8Names
+    **u**
+  END
+  IF SELF.Record &= NULL THEN SELF.Record &= NEW STRING(46 + 3 * 65535).
+  IF SELF.Header &= NULL THEN SELF.Header &= NEW STRING(30 + 2 * 65535).
+  IF SELF.InBuf  &= NULL THEN SELF.InBuf  &= NEW STRING(262144).
+  IF SELF.Ranges &= NULL THEN SELF.Ranges &= NEW AesRangeQueue.
+  IF SELF.Aes    &= NULL THEN SELF.Aes    &= NEW ZipAesClass.
+  IF SELF.Record &= NULL OR SELF.Header &= NULL OR SELF.InBuf &= NULL OR SELF.Ranges &= NULL OR SELF.Aes &= NULL
+    RETURN CZ_ZIP_ERR_ALLOC
+  END
+  RETURN 0
+
+! TRUE if the directory says that the current entry has AES: by its method or by the extra field.
+! One of the two is enough, so that Open can refuse the entry if they do not agree
+AesReaderType.IsAes PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo)
+Info              LIKE(UnzipFileInfoType)
+NoName            CSTRING(2)
+FieldPos          LONG
+Size              LONG,AUTO
+  CODE
+  IF FileInfo.compression_method = CZ_AES_METHOD THEN RETURN TRUE.
+  Size = FileInfo.size_file_extra
+  IF Size < 4 OR Size > 65535 THEN RETURN FALSE.
+  IF SELF.Prepare() <> 0 THEN RETURN TRUE.                 ! Open reports it
+  IF SELF.ZipApi.unzGetCurrentFileInfo(unzFH, Info, NoName, 0, ADDRESS(SELF.Record), Size, CZ_NULL, 0) <> CZ_Z_OK THEN RETURN FALSE.
+  RETURN CHOOSE(SELF.Writer.FindAesField(SELF.Record, 1, Size, FieldPos) <> 0, TRUE, FALSE)
+
+! The same for the local header, of an entry that the DLL has opened. The directory did not say
+! that it has AES, so then one of the two is false
+AesReaderType.IsAesInside PROCEDURE(LONG unzFH)
+FieldPos          LONG
+Size              LONG,AUTO
+Position          REAL
+Start             REAL,AUTO
+NameSize          LONG,AUTO
+ExtraSize         LONG,AUTO
+  CODE
+  Size = SELF.ZipApi.unzGetLocalExtrafield(unzFH, CZ_NULL, 0)
+  IF Size < 4 OR Size > 65535 THEN RETURN FALSE.
+  IF SELF.Prepare() <> 0 THEN RETURN TRUE.
+  DO ReadHeader
+  ! Only if that is not possible the DLL reads it: with data in front of the ZIP it reads at the wrong place
+  Size = SELF.ZipApi.unzGetLocalExtrafield(unzFH, ADDRESS(SELF.Record), Size)
+  IF Size < 4 THEN RETURN FALSE.
+  RETURN CHOOSE(SELF.Writer.FindAesField(SELF.Record, 1, Size, FieldPos) <> 0, TRUE, FALSE)
+
+! Finds the local header with the directory record. Returns from the procedure if that worked
+ReadHeader ROUTINE
+  IF NOT SELF.OpenFile() THEN EXIT.
+  IF SELF.ZipApi.unzGetRecordPos(unzFH, Position) <> CZ_Z_OK THEN EXIT.
+  IF SELF.EndKnown THEN Position += SELF.ZipEnd.InFront.
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Position, SELF.Record[1 : 46]) THEN EXIT.
+  IF SELF.Writer.GetNumber(SELF.Record, 1, 4) <> 33639248 THEN EXIT.                         ! PK 1 2
+  NameSize  = SELF.Writer.GetNumber(SELF.Record, 29, 2)
+  ExtraSize = SELF.Writer.GetNumber(SELF.Record, 31, 2)
+  Start = SELF.Writer.GetNumber(SELF.Record, 43, 4)
+  IF Start = 4294967295
+    IF ExtraSize = 0 THEN EXIT.
+    IF NOT SELF.Writer.ReadAt(SELF.hFile, Position + 46 + NameSize, SELF.Record[47 : 46 + ExtraSize]) THEN EXIT.
+    Start = SELF.Zip64Value(SELF.Record, 47, 46 + ExtraSize, 1 + |
+      CHOOSE(SELF.Writer.GetNumber(SELF.Record, 25, 4) = 4294967295, 1, 0) + CHOOSE(SELF.Writer.GetNumber(SELF.Record, 21, 4) = 4294967295, 1, 0))
+    IF Start < 0 THEN EXIT.
+  END
+  IF SELF.EndKnown THEN Start += SELF.ZipEnd.InFront.
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Start, SELF.Header[1 : 30]) THEN EXIT.
+  IF SELF.Writer.GetNumber(SELF.Header, 1, 4) <> 67324752 THEN EXIT.                         ! PK 3 4
+  NameSize = SELF.Writer.GetNumber(SELF.Header, 27, 2)
+  IF SELF.Writer.GetNumber(SELF.Header, 29, 2) <> Size THEN EXIT.
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Start + 30 + NameSize, SELF.Header[1 : Size]) THEN EXIT.
+  RETURN CHOOSE(SELF.Writer.FindAesField(SELF.Header, 1, Size, FieldPos) <> 0, TRUE, FALSE)
+
+! Opens the ZIP a second time, when that is first needed
+AesReaderType.OpenFile PROCEDURE()
+  CODE
+  IF SELF.hFile <> CZ_INVALID_HANDLE_VALUE THEN RETURN TRUE.
+  SELF.hFile = SELF.ZipApi.CreateFile(SELF.ZipPath, CZ_GENERIC_READ, CZ_FILE_SHARE_ALL,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+  IF SELF.hFile = CZ_INVALID_HANDLE_VALUE THEN RETURN FALSE.
+  SELF.EndKnown = SELF.Writer.ReadEnd(SELF.hFile, SELF.ZipEnd)
+  RETURN TRUE
+
+!--------------------------------------------------------------------
+! Open - Opens the current entry
+!
+! Parameters:
+!   unzFH, FileInfo - The ZIP, and what the DLL says about its current entry
+!   Password        - The password of the caller
+!   EntrySize       - Receives the size of the file
+!
+! Returns:
+!   0 on success. CZ_ZIP_BADZIPFILE if anything in the ZIP is not right,
+!   CZ_ZIP_ERR_PASSWORD if the password is wrong, CZ_ZIP_ERR_DLL if a DLL lacks a
+!   function for AES, or another error if the ZIP cannot be read
+!--------------------------------------------------------------------
+AesReaderType.Open PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo, *CSTRING Password, *REAL EntrySize)
+ZlibVersion       CSTRING(CZ_ZLIB_VERSION)
+Result            LONG,AUTO
+  CODE
+  SELF.Close()
+  IF NOT SELF.ZipApi.CanUseAes(TRUE) THEN RETURN CZ_ZIP_ERR_DLL.
+  Result = SELF.Prepare()
+  IF Result <> 0 THEN RETURN Result.
+  IF NOT SELF.OpenFile() THEN RETURN CZ_ZIP_ERR_FILE_OPEN.
+  IF NOT SELF.CheckHeaders(unzFH, FileInfo) THEN RETURN CZ_ZIP_BADZIPFILE.
+  Result = SELF.FindKey(Password)
+  IF Result <> 0 THEN RETURN Result.
+
+  SELF.Total = 0
+  SELF.Crc = 0
+  SELF.StreamEnd = FALSE
+  IF SELF.Method = CZ_Z_DEFLATED
+    CLEAR(SELF.zs)
+    IF SELF.ZipApi.inflateInit2_(SELF.zs, -CZ_Z_WINDOW_BITS, ZlibVersion, SIZE(SELF.zs)) <> CZ_Z_OK
+      SELF.Aes.Stop()
+      RETURN CZ_ZIP_ERR_MEMORY
+    END
+    SELF.StreamOpen = TRUE
+  END
+  EntrySize = SELF.FullSize
+  RETURN 0
+
+!--------------------------------------------------------------------
+! CheckHeaders - Reads and checks the directory record and the local header
+!
+! An entry must have method 99 and one good extra field for AES in both places. The only
+! exception is a ZIP of this library where ZipWriterClass.FinishAes was interrupted: there the
+! method can still be the one of the data inside, 0 or 8. All the rest must then be exactly
+! what this library writes, and the entry is read as one with AES, never as another kind.
+!
+! Returns:
+!   TRUE if everything is right. The fields of the open entry are filled in then
+!--------------------------------------------------------------------
+AesReaderType.CheckHeaders PROCEDURE(LONG unzFH, *UnzipFileInfoType FileInfo)
+Position          REAL                         ! Of the record, and then of the local header
+DirPos            REAL,AUTO                    ! No data can be from here on
+NameSize          LONG,AUTO
+ExtraSize         LONG,AUTO
+CommentSize       LONG,AUTO
+FieldPos          LONG
+LocalField        LONG
+LocalExtra        LONG,AUTO
+CompSize          REAL,AUTO
+LocalSize         REAL,AUTO
+StoredMethod      LONG,AUTO
+LocalMethod       LONG,AUTO
+Streamed          BYTE,AUTO                    ! The local header may have zeros: the sizes come after the data
+Number            LONG(0)
+Start             REAL,AUTO
+Extra             LONG,AUTO                    ! Bytes that are not data: salt, verifier and code
+i                 LONG,AUTO
+  CODE
+  ! ---- The directory record. It must be the one that the DLL is at
+  IF SELF.ZipApi.unzGetRecordPos(unzFH, Position) <> CZ_Z_OK THEN RETURN FALSE.
+  IF SELF.EndKnown THEN Position += SELF.ZipEnd.InFront.
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Position, SELF.Record[1 : 46]) THEN RETURN FALSE.
+  IF SELF.Writer.GetNumber(SELF.Record, 1, 4) <> 33639248 THEN RETURN FALSE.                 ! PK 1 2
+  NameSize    = SELF.Writer.GetNumber(SELF.Record, 29, 2)
+  ExtraSize   = SELF.Writer.GetNumber(SELF.Record, 31, 2)
+  CommentSize = SELF.Writer.GetNumber(SELF.Record, 33, 2)
+  StoredMethod = SELF.Writer.GetNumber(SELF.Record, 11, 2)
+  IF NameSize <> FileInfo.size_filename OR ExtraSize <> FileInfo.size_file_extra OR CommentSize <> FileInfo.size_file_comment THEN RETURN FALSE.
+  IF StoredMethod <> FileInfo.compression_method THEN RETURN FALSE.
+  IF SELF.Writer.GetNumber(SELF.Record, 9, 2) <> FileInfo.flag OR SELF.Writer.GetNumber(SELF.Record, 17, 4) <> FileInfo.crc THEN RETURN FALSE.
+  IF NameSize + ExtraSize = 0 THEN RETURN FALSE.
+  DirPos = CHOOSE(SELF.EndKnown = TRUE, SELF.ZipEnd.DirPos, Position)
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Position, SELF.Record[1 : 46 + NameSize + ExtraSize]) THEN RETURN FALSE.
+
+  ! Encrypted, and not with the "strong encryption" of another format (bits 6 and 13)
+  IF BAND(FileInfo.flag, 1) = 0 OR BAND(FileInfo.flag, 2040h) <> 0 THEN RETURN FALSE.
+  IF SELF.Writer.FindAesField(SELF.Record, 47 + NameSize, 46 + NameSize + ExtraSize, FieldPos) <> 1 THEN RETURN FALSE.
+  SELF.Version  = SELF.Writer.GetNumber(SELF.Record, FieldPos + 4, 2)
+  SELF.Strength = VAL(SELF.Record[FieldPos + 8])
+  SELF.Method   = SELF.Writer.GetNumber(SELF.Record, FieldPos + 9, 2)
+  IF SELF.Version < 1 OR SELF.Version > 2 THEN RETURN FALSE.
+  IF VAL(SELF.Record[FieldPos + 6]) <> 65 OR VAL(SELF.Record[FieldPos + 7]) <> 69 THEN RETURN FALSE.   ! AE
+  IF SELF.Strength < 1 OR SELF.Strength > 3 THEN RETURN FALSE.
+  IF SELF.Method <> CZ_Z_STORE AND SELF.Method <> CZ_Z_DEFLATED THEN RETURN FALSE.
+  SELF.WantedCrc = FileInfo.crc
+  IF StoredMethod <> CZ_AES_METHOD             ! The exception: see above
+    IF StoredMethod <> SELF.Method OR SELF.Version <> 2 OR SELF.Strength <> 3 OR FileInfo.crc <> 0 THEN RETURN FALSE.
+  END
+
+  ! ---- Sizes and position. Those that are FFFFFFFFh are in the Zip64 field, in this order
+  SELF.FullSize = SELF.Writer.GetNumber(SELF.Record, 25, 4)
+  IF SELF.FullSize = 4294967295
+    Number += 1
+    SELF.FullSize = SELF.Zip64Value(SELF.Record, 47 + NameSize, 46 + NameSize + ExtraSize, Number)
+  END
+  CompSize = SELF.Writer.GetNumber(SELF.Record, 21, 4)
+  IF CompSize = 4294967295
+    Number += 1
+    CompSize = SELF.Zip64Value(SELF.Record, 47 + NameSize, 46 + NameSize + ExtraSize, Number)
+  END
+  Start = SELF.Writer.GetNumber(SELF.Record, 43, 4)
+  IF Start = 4294967295
+    Number += 1
+    Start = SELF.Zip64Value(SELF.Record, 47 + NameSize, 46 + NameSize + ExtraSize, Number)
+  END
+  IF SELF.FullSize < 0 OR CompSize < 0 OR Start < 0 THEN RETURN FALSE.
+  Extra = 4 + SELF.Strength * 4 + CZ_AES_VERIFIER_SIZE + CZ_AES_CODE_SIZE
+  IF CompSize < Extra THEN RETURN FALSE.
+  IF SELF.Method = CZ_Z_STORE AND SELF.FullSize <> CompSize - Extra THEN RETURN FALSE.
+  IF SELF.Method = CZ_Z_DEFLATED AND CompSize = Extra THEN RETURN FALSE.                     ! Even no data has some deflate data
+  IF SELF.EndKnown THEN Start += SELF.ZipEnd.InFront.
+  IF Start + 30 + CompSize > DirPos THEN RETURN FALSE.
+
+  ! ---- The local header must say the same
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Start, SELF.Header[1 : 30]) THEN RETURN FALSE.
+  IF SELF.Writer.GetNumber(SELF.Header, 1, 4) <> 67324752 THEN RETURN FALSE.                 ! PK 3 4
+  IF SELF.Writer.GetNumber(SELF.Header, 27, 2) <> NameSize THEN RETURN FALSE.
+  LocalExtra  = SELF.Writer.GetNumber(SELF.Header, 29, 2)
+  LocalMethod = SELF.Writer.GetNumber(SELF.Header, 9, 2)
+  IF BAND(SELF.Writer.GetNumber(SELF.Header, 7, 2), 2041h) <> 1 THEN RETURN FALSE.           ! The same three flags
+  IF LocalMethod <> CZ_AES_METHOD
+    ! FinishAes changes the local header first, so this is only right if the directory has not changed either
+    IF StoredMethod = CZ_AES_METHOD OR LocalMethod <> SELF.Method THEN RETURN FALSE.
+  END
+  SELF.DataPos = Start + 30 + NameSize + LocalExtra
+  IF SELF.DataPos + CompSize > DirPos THEN RETURN FALSE.
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, Start, SELF.Header[1 : 30 + NameSize + LocalExtra]) THEN RETURN FALSE.
+  LOOP i = 1 TO NameSize                       ! By number: a comparison of text can see different bytes as equal
+    IF VAL(SELF.Header[30 + i]) <> VAL(SELF.Record[46 + i]) THEN RETURN FALSE.
+  END
+  IF SELF.Writer.FindAesField(SELF.Header, 31 + NameSize, 30 + NameSize + LocalExtra, LocalField) <> 1 THEN RETURN FALSE.
+  LOOP i = 4 TO 10
+    IF VAL(SELF.Header[LocalField + i]) <> VAL(SELF.Record[FieldPos + i]) THEN RETURN FALSE.
+  END
+
+  Streamed = CHOOSE(BAND(SELF.Writer.GetNumber(SELF.Header, 7, 2), 8) <> 0, TRUE, FALSE)
+  IF NOT Streamed AND SELF.Writer.GetNumber(SELF.Header, 15, 4) <> FileInfo.crc THEN RETURN FALSE.
+  Number = 0
+  LocalSize = SELF.Writer.GetNumber(SELF.Header, 23, 4)
+  IF LocalSize = 4294967295
+    Number += 1
+    LocalSize = SELF.Zip64Value(SELF.Header, 31 + NameSize, 30 + NameSize + LocalExtra, Number)
+  END
+  IF LocalSize <> SELF.FullSize AND NOT (Streamed AND LocalSize = 0) THEN RETURN FALSE.
+  LocalSize = SELF.Writer.GetNumber(SELF.Header, 19, 4)
+  IF LocalSize = 4294967295
+    Number += 1
+    LocalSize = SELF.Zip64Value(SELF.Header, 31 + NameSize, 30 + NameSize + LocalExtra, Number)
+  END
+  IF LocalSize <> CompSize AND NOT (Streamed AND LocalSize = 0) THEN RETURN FALSE.
+
+  ! ---- No byte may belong to two entries with AES
+  SELF.Ranges.Start = Start
+  GET(SELF.Ranges, SELF.Ranges.Start)
+  IF NOT ERRORCODE() THEN RETURN FALSE.
+  SELF.Ranges.Start = Start
+  SELF.Ranges.Stop  = SELF.DataPos + CompSize
+  ADD(SELF.Ranges, SELF.Ranges.Start)
+  IF ERRORCODE() THEN RETURN FALSE.
+  i = POINTER(SELF.Ranges)
+  IF i > 1
+    GET(SELF.Ranges, i - 1)
+    IF SELF.Ranges.Stop > Start THEN RETURN FALSE.
+  END
+  IF i < RECORDS(SELF.Ranges)
+    GET(SELF.Ranges, i + 1)
+    IF SELF.Ranges.Start < SELF.DataPos + CompSize THEN RETURN FALSE.
+  END
+  SELF.Left = CompSize - Extra
+  RETURN TRUE
+
+! Gets a number of 8 bytes from the Zip64 extra field: Number is 1 for the first. -1 if it is not there
+AesReaderType.Zip64Value PROCEDURE(*STRING Buf, LONG First, LONG Last, LONG Number)
+Pos               LONG,AUTO
+Size              LONG,AUTO
+  CODE
+  Pos = First
+  LOOP WHILE Pos + 3 <= Last
+    Size = SELF.Writer.GetNumber(Buf, Pos + 2, 2)
+    IF Pos + 3 + Size > Last THEN RETURN -1.
+    IF SELF.Writer.GetNumber(Buf, Pos, 2) = 1
+      IF Number * 8 > Size THEN RETURN -1.
+      RETURN SELF.Writer.GetNumber(Buf, Pos + 4 + (Number - 1) * 8, 8)
+    END
+    Pos += 4 + Size
+  END
+  RETURN -1
+
+!--------------------------------------------------------------------
+! FindKey - Reads the salt and makes the keys
+!
+! This library encrypts with the password without spaces at the end, in the Windows code
+! page. Another program can use the spaces too, or UTF-8. So those are tried next.
+!
+! Returns:
+!   0 on success, CZ_ZIP_ERR_PASSWORD if every form is wrong, or another error. One in
+!   65536 wrong passwords passes here: then the code at the end shows it
+!--------------------------------------------------------------------
+AesReaderType.FindKey PROCEDURE(*CSTRING Password)
+Salt              STRING(16 + CZ_AES_VERIFIER_SIZE)
+SaltSize          LONG,AUTO
+Clipped           CSTRING(256)
+Utf8              CSTRING(1021)
+Attempt           LONG,AUTO
+Form              LONG,AUTO
+Result            LONG,AUTO
+  CODE
+  SaltSize = 4 + SELF.Strength * 4
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, SELF.DataPos, Salt[1 : SaltSize + CZ_AES_VERIFIER_SIZE]) THEN RETURN CZ_ZIP_ERR_FILE_READ.
+  SELF.DataPos += SaltSize + CZ_AES_VERIFIER_SIZE
+  Clipped = CLIP(Password)
+  Result = CZ_ZIP_ERR_PASSWORD
+  LOOP Attempt = 0 TO 3
+    ! First the form that was right for the entry before this one
+    Form = CHOOSE(Attempt = 0, SELF.GoodPassword, Attempt - 1)
+    IF Attempt > 0 AND Form = SELF.GoodPassword THEN CYCLE.
+    CASE Form
+    OF 0
+      Result = SELF.Aes.Start(Clipped, ADDRESS(Salt), SELF.Strength)
+    OF 1
+      IF LEN(Clipped) = LEN(Password) THEN CYCLE.
+      Result = SELF.Aes.Start(Password, ADDRESS(Salt), SELF.Strength)
+    OF 2
+      IF SELF.ZipApi.IsUtf8(Clipped) THEN CYCLE.           ! Also if it is ASCII: then nothing changes
+      IF NOT SELF.ZipApi.ConvertName(CZ_CP_ACP, CZ_CP_UTF8, Clipped, Utf8) THEN CYCLE.
+      Result = SELF.Aes.Start(Utf8, ADDRESS(Salt), SELF.Strength)
+    END
+    IF Result <> 0 THEN BREAK.
+    IF VAL(SELF.Aes.Verifier[1]) = VAL(Salt[SaltSize + 1]) AND VAL(SELF.Aes.Verifier[2]) = VAL(Salt[SaltSize + 2])
+      SELF.GoodPassword = Form
+      BREAK
+    END
+    Result = CZ_ZIP_ERR_PASSWORD
+  END
+  CLEAR(Clipped)
+  CLEAR(Utf8)
+  IF Result <> 0 THEN SELF.Aes.Stop().
+  RETURN Result
+
+!--------------------------------------------------------------------
+! Read - Gives the next part of the file
+!
+! Returns:
+!   The number of bytes in Buf. 0 after the last part, when the code and the size are right.
+!   CZ_ZIP_ERR_EXTRACT if anything in the data is wrong: the caller cannot see what, because
+!   the difference could help to find out something about the encrypted data.
+!   CZ_ZIP_ERR_FILE_READ if the ZIP cannot be read
+!--------------------------------------------------------------------
+AesReaderType.Read PROCEDURE(*STRING Buf)
+Step              LONG,AUTO
+Got               LONG,AUTO
+Result            LONG,AUTO
+  CODE
+  IF SELF.Method = CZ_Z_STORE
+    IF SELF.Left = 0 THEN RETURN SELF.Check().
+    Step = CHOOSE(SELF.Left > SIZE(Buf), SIZE(Buf), SELF.Left)
+    IF NOT SELF.Writer.ReadAt(SELF.hFile, SELF.DataPos, Buf[1 : Step]) THEN RETURN CZ_ZIP_ERR_FILE_READ.
+    IF SELF.Aes.Decrypt(ADDRESS(Buf), Step) <> 0 THEN RETURN CZ_ZIP_ERR_EXTRACT.
+    SELF.DataPos += Step
+    SELF.Left -= Step
+    Got = Step
+  ELSE
+    IF NOT SELF.StreamOpen THEN RETURN CZ_ZIP_ERR_EXTRACT.
+    LOOP
+      IF SELF.StreamEnd THEN RETURN SELF.Check().
+      IF SELF.zs.avail_in = 0 AND SELF.Left > 0
+        Step = CHOOSE(SELF.Left > SIZE(SELF.InBuf), SIZE(SELF.InBuf), SELF.Left)
+        IF NOT SELF.Writer.ReadAt(SELF.hFile, SELF.DataPos, SELF.InBuf[1 : Step]) THEN RETURN CZ_ZIP_ERR_FILE_READ.
+        IF SELF.Aes.Decrypt(ADDRESS(SELF.InBuf), Step) <> 0 THEN RETURN CZ_ZIP_ERR_EXTRACT.
+        SELF.DataPos += Step
+        SELF.Left -= Step
+        SELF.zs.next_in  = ADDRESS(SELF.InBuf)
+        SELF.zs.avail_in = Step
+      END
+      SELF.zs.next_out  = ADDRESS(Buf)
+      SELF.zs.avail_out = SIZE(Buf)
+      Step = SELF.zs.avail_in
+      Result = SELF.ZipApi.inflate(ADDRESS(SELF.zs), CZ_Z_NO_FLUSH)
+      Got = SIZE(Buf) - SELF.zs.avail_out
+      IF Result = CZ_Z_STREAM_END
+        SELF.StreamEnd = TRUE
+        IF SELF.zs.avail_in > 0 OR SELF.Left > 0 THEN RETURN CZ_ZIP_ERR_EXTRACT.  ! Data after the end
+      ELSIF Result <> CZ_Z_OK AND Result <> CZ_Z_BUF_ERROR
+        RETURN CZ_ZIP_ERR_EXTRACT
+      ELSIF Got = 0 AND SELF.zs.avail_in = Step
+        RETURN CZ_ZIP_ERR_EXTRACT                          ! Nothing happened: the data ends too early
+      END
+      IF Got > 0 THEN BREAK.
+    END
+  END
+  SELF.Total += Got
+  IF SELF.Total > SELF.FullSize THEN RETURN CZ_ZIP_ERR_EXTRACT.    ! Before it can fill the disk
+  IF SELF.Version = 1 THEN SELF.Crc = SELF.ZipApi.crc32(SELF.Crc, Buf, Got).
+  RETURN Got
+
+! After all data: 0 if the file is certainly what was encrypted with this password
+AesReaderType.Check PROCEDURE()
+Stored            STRING(CZ_AES_CODE_SIZE)
+Code              STRING(CZ_AES_CODE_SIZE)
+Difference        LONG(0)
+i                 LONG,AUTO
+  CODE
+  IF NOT SELF.Writer.ReadAt(SELF.hFile, SELF.DataPos, Stored) THEN RETURN CZ_ZIP_ERR_FILE_READ.
+  IF SELF.Aes.Finish(Code) <> 0 THEN RETURN CZ_ZIP_ERR_EXTRACT.
+  LOOP i = 1 TO SIZE(Code)                                 ! Always all bytes
+    Difference = BOR(Difference, BXOR(VAL(Code[i]), VAL(Stored[i])))
+  END
+  IF Difference <> 0 OR SELF.Total <> SELF.FullSize THEN RETURN CZ_ZIP_ERR_EXTRACT.
+  IF SELF.Version = 1 AND SELF.Crc <> SELF.WantedCrc THEN RETURN CZ_ZIP_ERR_EXTRACT.
+  RETURN 0
+
+AesReaderType.Close PROCEDURE()
+  CODE
+  IF SELF.StreamOpen THEN SELF.ZipApi.inflateEnd(SELF.zs).
+  SELF.StreamOpen = FALSE
+  IF NOT SELF.InBuf &= NULL AND SELF.Method = CZ_Z_DEFLATED THEN CLEAR(SELF.InBuf).   ! It has decrypted data
+  SELF.Method = CZ_Z_STORE
+  IF NOT SELF.Aes &= NULL THEN SELF.Aes.Stop().
+
+!====================================================================
 
   COMPILE('**u**',_USTRING_)
 ! Length of a name in the way Windows counts it: characters of UTF-16 for a name in UTF-8, otherwise bytes
@@ -304,6 +805,8 @@ StrayFile         CSTRING(CZ_NAME_SIZE)  ! First old file that Windows renamed, 
 UnusableName      CSTRING(CZ_NAME_SIZE)  ! First entry that no pattern can choose
 UnusableCount     LONG
 MissingOrder      LONG                ! Place of the first record that is not in the ZIP
+AesReader         AesReaderType       ! For entries with AES, which the DLL cannot read
+AesEntry          BYTE(FALSE)         ! The current entry has AES
 i                 LONG,AUTO
 Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Segoe UI',9),TIMER(1)
                     PROGRESS,AT(13,21,187,24),USE(?PROGRESS1),RANGE(0,100)
@@ -357,7 +860,8 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
       END
 
       csZipName = CLIP(Self.UnzipOptions.ZipName)
-      unzFH = SELF.ZipApi.unzOpen(csZipName)
+      AesReader.Init(SELF.ZipApi, csZipName)
+      unzFH =SELF.ZipApi.unzOpen(csZipName)
       IF unzFH <= 0
         Self.Errors.SetError(Method & ': Failed to open ZIP [' & csZipName & ']', SELF.OpenErrorCode())
         ClosingWindow = 1
@@ -617,6 +1121,7 @@ StartEntry ROUTINE
 
 ! Opens the current entry and its temporary file. EntryOpen tells if that worked
 OpenEntry ROUTINE
+  AesEntry = AesReader.IsAes(unzFH, FileInfo)
   ! Handle encrypted files
   IF BAND(FileInfo.flag,1) <> 0
     ! Explicit empty-string test - clearer than '~Password' and
@@ -627,14 +1132,25 @@ OpenEntry ROUTINE
       Result = CZ_ZIP_ERR_INVALID_PARAMETER   ! The entry is not open
       ClosingWindow = 1
       POST(EVENT:CloseWindow)
+    ELSIF AesEntry
+      Result = AesReader.Open(unzFH, FileInfo, Self.UnzipOptions.Password, EntrySize)
     ELSE
       LocalPassword = CLIP(Self.UnzipOptions.Password)
       Result = SELF.ZipApi.unzOpenCurrentFilePassword(unzFH, LocalPassword)
       SELF.Trace(Method & ': Result from unzOpenCurrentFilePassword = ' & Result)
     END
+  ELSIF AesEntry
+    Result = CZ_ZIP_BADZIPFILE               ! AES, but the flag says that the entry is not encrypted
   ELSE
     Result = SELF.ZipApi.unzOpenCurrentFile(unzFH)
     SELF.Trace(Method & ': Result from unzOpenCurrentFile = ' & Result)
+  END
+  IF Result = CZ_Z_OK AND NOT AesEntry
+    IF AesReader.IsAesInside(unzFH)
+      ! Only the local header says AES. Never give encrypted data to the caller as if it is the file
+      SELF.ZipApi.unzCloseCurrentFile(unzFH)
+      Result = CZ_ZIP_BADZIPFILE
+    END
   END
 
   IF Result = CZ_Z_OK
@@ -643,13 +1159,15 @@ OpenEntry ROUTINE
     EntryCrc = 0
     ! FileInfo has only the low 32 bits of a Zip64 size, without any sign of that
     OnlyLowSize = TRUE
-    IF SELF.ZipApi.HasFileSize64()
+    IF AesEntry
+      OnlyLowSize = FALSE                    ! AesReader has filled in EntrySize
+    ELSIF SELF.ZipApi.HasFileSize64()
       IF SELF.ZipApi.unzGetCurrentFileSize(unzFH, EntrySize) = CZ_Z_OK THEN OnlyLowSize = FALSE.
     END
     IF OnlyLowSize THEN EntrySize = FileInfo.uncompressed_size.
     ! FFFFFFFFh means the real size is stored elsewhere, but the DLL did not find it.
     ! In decimal, because a ULONG is never equal to 0FFFFFFFFh in Clarion
-    SizeUnknown = CHOOSE(EntrySize = 4294967295, TRUE, FALSE)
+    SizeUnknown = CHOOSE(EntrySize = 4294967295 AND NOT AesEntry, TRUE, FALSE)
     IF TestOnly
       EntryOpen = TRUE
       EXIT
@@ -672,7 +1190,11 @@ OpenEntry ROUTINE
 
 ! Reads the next part of the open entry, and goes to the next entry after the last part
 ExtractPiece ROUTINE
-  BytesRead = SELF.ZipApi.unzReadCurrentFile(unzFH, FileBuffer, SIZE(FileBuffer))
+  IF AesEntry
+    BytesRead = AesReader.Read(FileBuffer)
+  ELSE
+    BytesRead = SELF.ZipApi.unzReadCurrentFile(unzFH, FileBuffer, SIZE(FileBuffer))
+  END
   IF BytesRead > 0
     IF TestOnly OR (SELF.ZipApi.WriteFile(FileHandle, FileBuffer, BytesRead, BytesWritten) AND BytesWritten = BytesRead)
       TotalRead += BytesRead
@@ -682,6 +1204,9 @@ ExtractPiece ROUTINE
     END
     Self.Errors.SetError(Method & ': Write error, requested ' & BytesRead & ' wrote ' & BytesWritten, CZ_ZIP_ERR_FILE_WRITE)
     ClosingWindow = 1
+  ELSIF AesEntry AND BytesRead = CZ_ZIP_ERR_EXTRACT
+    ! As for a wrong CRC: this file is refused, and the next one is still tried
+    Self.Errors.SetError(Method & ': The data is damaged or was changed [' & CLIP(FileName) & ']', CZ_ZIP_ERR_EXTRACT)
   ELSIF BytesRead < 0
     Self.Errors.SetError(Method & ': Read error = ' & BytesRead, CZ_ZIP_ERR_FILE_READ)
     ClosingWindow = 1
@@ -708,7 +1233,12 @@ EndEntry ROUTINE
   END
   EntryOpen = FALSE
 
-  Result = SELF.ZipApi.unzCloseCurrentFile(unzFH)
+  IF AesEntry
+    AesReader.Close()                       ! ExtractPiece has checked the data already
+    Result = CZ_Z_OK
+  ELSE
+    Result = SELF.ZipApi.unzCloseCurrentFile(unzFH)
+  END
   IF Result <> CZ_Z_OK
     Self.Errors.SetError(Method & ': unzCloseCurrentFile returned error ', CZ_ZIP_ERR_EXTRACT)
     FileComplete = FALSE                    ! Also reports a CRC mismatch
