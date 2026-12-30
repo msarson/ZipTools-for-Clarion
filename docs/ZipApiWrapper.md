@@ -46,12 +46,12 @@ A missing DLL does not stop the program: the operation fails with error -213. Th
 Each DLL is searched for in this order. A file that cannot be loaded, such as a 64-bit one, is skipped:
 1. The program's folder
 2. A DLL with the same name that the program has already loaded, from any folder
-3. The folder set with the Windows function `SetDllDirectory`, if your program uses it
-4. The Windows folders
-5. The folders in `PATH`. Only full paths count: blank parts and parts such as `.` are skipped
-6. The folders added with the Windows function `AddDllDirectory`, if your program uses it
+3. The folder set with the Windows function `SetDllDirectory`, if your program uses it. It must be a full path
+4. The system folder of Windows (`GetSystemDirectory`), then the Windows folder itself, such as `C:\Windows`. `C:\Windows\System` is not searched
+5. The folders added with the Windows function `AddDllDirectory`, if your program uses it
+6. The folders in `PATH`. Only full paths count: blank parts and parts such as `.` are skipped. `PATH` is searched even if your program left it out with `SetDefaultDllDirectories`, because Windows gives no way to read that setting
 
-**The current folder is never searched**, because it can contain files from someone else. A DLL there is only used if that folder is also in the list above. The same is true for the DLLs that these two need, such as `VCRUNTIME140.dll`: Windows takes them from the folder of the DLL that needs them, from the program's folder or from its own system folder. On Windows 7 without update KB2533623 the current folder is excluded for `zlibwapi.dll` and `zlib1.dll`, but not for `VCRUNTIME140.dll`.
+**The current folder is never searched**, because it can contain files from someone else. A DLL there is only used if that folder is also in the list above. The same is true for the DLLs that these two need, such as `VCRUNTIME140.dll`: Windows takes one that is already loaded, or searches the folder of the DLL that needs it, the program's folder, the system folder and the folders that your program added with `AddDllDirectory` or `SetDllDirectory`. On Windows 7 without update KB2533623 the current folder is excluded for `zlibwapi.dll` and `zlib1.dll`, but not for `VCRUNTIME140.dll`.
 
 `normaliz.dll` and `ucrtbase.dll`, which are part of Windows, are only loaded from the Windows system folder.
 

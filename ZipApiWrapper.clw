@@ -273,8 +273,9 @@ CoreResult    LONG,AUTO
     RETURN LEVEL:Benign
   END
 
-  ! In this order: zlibwapi.dll needs zlib1.dll, and Windows then takes the one that is
-  ! loaded already. Otherwise it would search for it, also in the current folder
+  ! In this order: the zlibwapi.dll that comes with this library needs zlib1.dll, and
+  ! Windows then takes the one that is loaded already. Otherwise Windows would search for
+  ! it: with the flags in cz_LoadFrom not in PATH, and without them also in the current folder
   hZlib1    = Self.LoadOneLib('zlib1.dll')
   hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
   Result = CHOOSE(hZlibWapi <> 0, LEVEL:Benign, LEVEL:Notify)
@@ -390,14 +391,17 @@ BindAll ROUTINE
 ! LoadOneLib - Finds and loads a ZIP DLL
 !
 ! The folders are those of the normal Windows search, in the same order, but
-! without the current folder: anyone can have put a file there. So every DLL is
-! loaded with its full path, and a file that cannot be loaded is skipped.
+! without the current folder: anyone can have put a file there. So a DLL is loaded
+! with its full path, except in step 5. A file that cannot be loaded is skipped.
 !   1. The program's folder
 !   2. A DLL with this name that the process has loaded already, from any folder
-!   3. The folder that the program gave to SetDllDirectory
-!   4. The Windows folders
-!   5. The folders in PATH. Blank and relative parts, such as a dot, are skipped
-!   6. The folders that the program gave to AddDllDirectory
+!   3. The folder that the program gave to SetDllDirectory, if it is a full path
+!   4. The system folder of Windows, then the Windows folder itself
+!   5. The folders that the program gave to AddDllDirectory. They cannot be listed, so
+!      Windows searches them itself, by name. That never includes the current folder
+!   6. The folders in PATH. Blank and relative parts, such as a dot, are skipped.
+!      Windows cannot tell if the program left out PATH with SetDefaultDllDirectories,
+!      so step 5 comes first: such a program gets the DLLs from its own folders
 ! No setting of the process is changed: other threads load DLLs too.
 !
 ! Returns:
@@ -451,6 +455,11 @@ Search ROUTINE
   DO OneFolder
   IF hDll THEN EXIT.
 
+  IF cz_HasSearchFlags()
+    hDll = cz_LoadLibraryEx(Name, 0, 1000h)      ! LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+    IF hDll THEN EXIT.
+  END
+
   TextLen = cz_GetEnvironmentVariableW(ADDRESS(PathName), ADDRESS(WideText), MaxChars)
   IF TextLen < MaxChars
     First = 1
@@ -463,9 +472,6 @@ Search ROUTINE
       First = Last + 1
     END
   END
-
-  ! 1000h = LOAD_LIBRARY_SEARCH_DEFAULT_DIRS. Windows does not tell which folders these are
-  IF cz_HasSearchFlags() THEN hDll = cz_LoadLibraryEx(Name, 0, 1000h).
 
 OneFolder ROUTINE
   IF TextLen > 0 AND TextLen < MaxChars
@@ -488,7 +494,8 @@ FolderLen LONG,AUTO
 !-------------------------------
 ! Helper: load a DLL from the folder in Folders (UTF-16), from character First to
 ! Last. Returns 0 if that is not a full path, or if the DLL cannot be loaded.
-! The DLLs that it needs do not come from the current folder either.
+! The DLLs that it needs do not come from the current folder either. On Windows 7
+! without update KB2533623 that is only certain for zlib1.dll: others still can.
 !-------------------------------
 cz_LoadFrom   PROCEDURE(*STRING Folders, LONG First, LONG Last, STRING DllName)
 FullName  STRING((Last - First + LEN(DllName) + 4) * 2),AUTO
