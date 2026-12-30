@@ -58,11 +58,12 @@ This encrypts each file with AES-256. Extracting and testing need no setting: th
 **Before you use it:**
 - `ZipOptionsType` is longer than in version 1.7.0. Compile all programs and DLLs that use the library again, together.
 - The program that opens the ZIP must support AES in ZIP files. We do not expect that Windows Explorer can open these ZIPs; this was not tested. For such programs, use the default.
-- Windows does the encryption, with `bcrypt.dll`. If that or one of the ZIP DLLs lacks a function for AES, the error is -213 and no ZIP is made.
+- Windows does the encryption, with `bcrypt.dll`. If that or one of the ZIP DLLs lacks a function for AES, the error is -213. If Windows has the functions but cannot encrypt, it is -211. `CreateZipFile` checks this first: no ZIP is made, and an existing one stays as it was.
 
 **What is not protected:**
 - The names, sizes, dates and attributes of the files, the names of folders, and the comment. Everyone can read them without the password.
-- The list of files. Someone without the password can remove files, change names and dates, or add files that are not encrypted. The contents of a file cannot be changed without an error when it is extracted.
+- The list of files. Someone without the password can remove files, change names and dates, or add files that are not encrypted.
+- What the ZIP says about how a file is compressed, and its size. Someone without the password can change that, so that you get the compressed data instead of the file, **without an error**. This is a limit of AES in ZIP files. Only the encrypted data itself cannot be changed without an error. If you must be sure that nobody changed the ZIP, check that in another way, for example with a digital signature of the whole ZIP.
 - A password that is easy to guess. The ZIP format makes only 1000 rounds of the key calculation, which is few today. Use a long password.
 
 **The password:**

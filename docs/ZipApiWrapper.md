@@ -211,6 +211,8 @@ zipClose(LONG zipFile, *CSTRING global_comment)
 
 **Returns:** 0 on success, error code on failure
 
+The methods `CanUseAes`, `zipCloseFileInZipRaw64`, `unzGetLocalExtrafield`, `unzGetRecordPos`, `inflateInit2_`, `inflate` and `inflateEnd` are for the library itself, for files with AES.
+
 ### ZIP Reading Methods
 
 #### `unzOpen`

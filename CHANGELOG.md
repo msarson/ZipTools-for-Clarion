@@ -10,7 +10,7 @@ All notable changes to the ZipTools project will be documented in this file.
 - An entry with AES now needs the right password: a missing one gives -209 and a wrong one the new error `CZ_ZIP_ERR_PASSWORD` (-217). Before, every entry with AES gave an error (#42)
 - An entry whose local header has the extra field for AES, but whose record in the list of files has not, is refused with error -103 (#42)
 - A class derived from one of these classes may need another name for a member that is now in the class itself (#42):
-  - `ZipWriterClass`: `FinishAes`, `FindAesField`, `Aes`, `CheckEncryption`, `AddAesFile`, `OpenAesEntry`, `CloseAesEntry`, `WriteAesPieces`. `ReadEnd`, `ReadAt` and `GetNumber` are no longer private
+  - `ZipWriterClass`: `FinishAes`, `FindAesField`, `Aes`, `IsFolder`, `CheckEncryption`, `AddAesFile`, `OpenAesEntry`, `CloseAesEntry`, `WriteAesPieces`. `ReadEnd`, `ReadAt` and `GetNumber` are no longer private
   - `ZipApiWrapper`: `CanUseAes`, `zipCloseFileInZipRaw64`, `unzGetLocalExtrafield`, `unzGetRecordPos`, `inflateInit2_`, `inflate`, `inflateEnd`
 
 ### Added
