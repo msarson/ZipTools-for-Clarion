@@ -854,7 +854,7 @@ PassResult  LONG,AUTO
   END
 
 !--------------------------------------------------------------------
-! PrepareReplace -Prepares writing to a temporary file instead of an existing zip
+! PrepareReplace - Prepares writing to a temporary file instead of an existing zip
 !
 ! TempPath stays blank, and CanCancel becomes FALSE, if the existing zip has to be
 ! written directly: a temporary file cannot be created in its folder, or the zip

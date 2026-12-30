@@ -282,10 +282,14 @@ CloseResult   LONG,AUTO
   ELSIF NOT Stored
     IF SELF.PieceCompBuf &= NULL                     ! CompressPiece may not have been called yet
       SELF.PieceCompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE + CZ_ZIP_PIECE_SIZE / 1000 + 100)
-      IF SELF.PieceCompBuf &= NULL THEN RETURN CZ_ZIP_ERR_ALLOC.
+      IF SELF.PieceCompBuf &= NULL
+        SELF.Aes.Stop()
+        RETURN CZ_ZIP_ERR_ALLOC
+      END
     END
     CLEAR(zs)
     IF SELF.ZipApi.deflateInit2_(zs, SELF.CompressionLevel, CZ_Z_DEFLATED, -CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs)) <> CZ_Z_OK
+      SELF.Aes.Stop()
       RETURN CZ_ZIP_ERR_ADD_FILE
     END
     StreamOpen = TRUE
@@ -293,7 +297,10 @@ CloseResult   LONG,AUTO
   IF Ready
     Result = SELF.Aes.Encrypt(pData, DataSize)
     IF Result = 0 THEN Result = SELF.Aes.Finish(Code).
-    IF Result <> 0 THEN RETURN Result.
+    IF Result <> 0
+      SELF.Aes.Stop()
+      RETURN Result
+    END
   END
 
   IF NOT ZipMutex &= NULL THEN ZipMutex.Wait().
@@ -307,6 +314,7 @@ CloseResult   LONG,AUTO
   IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
   IF StreamOpen THEN SELF.ZipApi.deflateEnd(zs).
   CLEAR(zs)
+  SELF.Aes.Stop()                                    ! Removes the keys, also after an error or a cancel
   RETURN Result
 
 ! The entry is open. It is closed too, whatever happens
@@ -317,7 +325,7 @@ WriteEntry ROUTINE
       IF Result = 0 THEN Done = FileSize.
     ELSIF Stored
       LOOP
-        Result = SELF.WriteAesPieces(ZipHandle,ADDRESS(ReadBuf), BytesRead)
+        Result = SELF.WriteAesPieces(ZipHandle, ADDRESS(ReadBuf), BytesRead)
         IF Result <> 0 THEN BREAK.
         Done += BytesRead
         IF Done >= FileSize THEN BREAK.
@@ -362,7 +370,7 @@ CompressAndWrite ROUTINE
         Fill = SIZE(SELF.PieceCompBuf) - zs.avail_out
         IF Result = CZ_Z_STREAM_END OR ((Result = CZ_Z_OK OR Result = CZ_Z_BUF_ERROR) AND zs.avail_out = 0)
           CloseResult = Result
-          Result = SELF.WriteAesPieces(ZipHandle,ADDRESS(SELF.PieceCompBuf), Fill)
+          Result = SELF.WriteAesPieces(ZipHandle, ADDRESS(SELF.PieceCompBuf), Fill)
           IF Result <> 0 THEN EXIT.
           Fill = 0
           IF CloseResult = CZ_Z_STREAM_END THEN BREAK.
@@ -1194,6 +1202,7 @@ WriteWithAes ROUTINE
     END
     IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
   END
+  SELF.Aes.Stop()
   IF Result <> 0 THEN SELF.Errors.SetError('WritePrecompressedToZip: AES failed, Entry=' & CLIP(ZipEntryName), Result).
   DISPOSE(Piece)
 
