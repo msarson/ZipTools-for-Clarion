@@ -1,4 +1,4 @@
-#Template(ZipTools,'Zip Tools - Version 1.7.1'),Family('cw20'),Family('abc')
+#Template(ZipTools,'Zip Tools - Version 1.8.0'),Family('cw20'),Family('abc')
 #!-----------------------------------------------------------------------------!
 #!                                                                             !
 #! ZipTools for Clarion                                                        !
@@ -32,10 +32,10 @@
 #!-----------------------------------------------------------------------------!
 
 #SYSTEM
-  #EQUATE(%ZipToolsTPLVersion,'1.7.1')
+  #EQUATE(%ZipToolsTPLVersion,'1.8.0')
 #!-----------------------------------------------------------------------------!
 
-#Extension(Activate_ZipTools,'Activate ZipTools - Version:1.7.1'),Application
+#Extension(Activate_ZipTools,'Activate ZipTools - Version:1.8.0'),Application
   #sheet
     #TAB('General')
       #BOXED

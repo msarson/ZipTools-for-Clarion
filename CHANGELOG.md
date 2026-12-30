@@ -2,7 +2,7 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-30
 
 ### ⚠️ Breaking Changes ⚠️
 - `ZipOptionsType` and `ZipOptionsWType` have a new field `Encryption` at the end, so they are longer. **Compile all programs and DLLs that use the library again, together** (#42)

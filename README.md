@@ -10,9 +10,17 @@ A high-performance ZIP library for Clarion applications that provides simple int
 
 > **Important:** The ZipTools template requires cape01.tpw and cape02.tpw files to be installed. These are available with any Capesoft product - their free GUTS or REFLECTION addons include these files. See the [Installation and Usage](#installation-and-usage) section for details.
 
-## ⚠️ Breaking Changes in Version 1.7.0 ⚠️
+## ⚠️ Breaking Changes in Version 1.8.0 ⚠️
 
 These are the changes most likely to affect your program. The [CHANGELOG](CHANGELOG.md) has the full list.
+
+- There are two new library files, `ZipAesClass.inc` and `ZipAesClass.clw`. Put them in the folder with the other library files
+- `ZipOptionsType` and `ZipOptionsWType` are longer. Compile all your programs and DLLs that use the library again, together
+- Files encrypted with AES can now be extracted, so a missing password gives error -209, and a wrong one the new error `CZ_ZIP_ERR_PASSWORD` (-217)
+
+## Breaking Changes in Version 1.7.0
+
+If you are updating from a version before 1.7.0, you also need these changes:
 
 - **Put `zlibwapi.dll` and `zlib1.dll` in your program's folder.** They are no longer loaded from the current folder, such as "Start in" of a shortcut. If they are only there, every operation gives error -213
 - In Clarion 12 versions with `USTRING`, the fields for file names are larger. Compile all your programs and DLLs that use the library again, together
