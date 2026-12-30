@@ -48,6 +48,7 @@ CompressPiece           PROCEDURE(*STRING ReadBuf, ULONG Size, *BYTE IsText),ULO
 WritePiece              PROCEDURE(LONG ZipHandle, LONG pBuf, ULONG Size),LONG,PRIVATE
 Stopping                PROCEDURE(),BYTE,PRIVATE
 IsBlankPassword         PROCEDURE(),BYTE,PRIVATE
+IsFolder                PROCEDURE(*CSTRING ZipEntryName, ULONG Attributes),BYTE,PRIVATE
 CheckEncryption         PROCEDURE(),LONG,PRIVATE
 AddAesFile              PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod),LONG,PRIVATE
 OpenAesEntry            PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG Method, LONG Zip64, *STRING Salt, *STRING Verifier),LONG,PRIVATE
@@ -66,7 +67,7 @@ ReadAt                  PROCEDURE(LONG hFile, REAL Position, *STRING Buf),BYTE
 GetNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes),REAL
 FindAesField            PROCEDURE(*STRING Buf, LONG First, LONG Last, *LONG FieldPos),BYTE
 WriteAt                 PROCEDURE(LONG hFile, REAL Position, *STRING Buf, LONG Size),BYTE,PRIVATE
-PutNumber              PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes, REAL Value),PRIVATE
+PutNumber               PROCEDURE(*STRING Buf, LONG Pos, LONG Bytes, REAL Value),PRIVATE
 WritePrecompressedToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>),LONG,VIRTUAL
 
 ! Utility methods

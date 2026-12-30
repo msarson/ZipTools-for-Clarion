@@ -510,7 +510,9 @@ Result            LONG,AUTO
   IF SELF.Version = 1 THEN SELF.Crc = SELF.ZipApi.crc32(SELF.Crc, Buf, Got).
   RETURN Got
 
-! After all data: 0 if the file is certainly what was encrypted with this password
+! After all data: 0 if the encrypted data is what was written with this password. The code is
+! only over that data. Someone can change the compression method, the version and the size in
+! both headers: then this gives 0 too, and the file has for example the compressed data
 AesReaderType.Check PROCEDURE()
 Stored            STRING(CZ_AES_CODE_SIZE)
 Code              STRING(CZ_AES_CODE_SIZE)
@@ -861,7 +863,7 @@ Window            WINDOW('Extracting Files'),AT(,,218,88),CENTER,GRAY,FONT('Sego
 
       csZipName = CLIP(Self.UnzipOptions.ZipName)
       AesReader.Init(SELF.ZipApi, csZipName)
-      unzFH =SELF.ZipApi.unzOpen(csZipName)
+      unzFH = SELF.ZipApi.unzOpen(csZipName)
       IF unzFH <= 0
         Self.Errors.SetError(Method & ': Failed to open ZIP [' & csZipName & ']', SELF.OpenErrorCode())
         ClosingWindow = 1

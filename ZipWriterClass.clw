@@ -98,7 +98,7 @@ CloseResult   LONG,AUTO
 
   IF SELF.Options.Encryption = CZ_ZIP_ENCRYPT_AES256
     ! Only folders are not encrypted. An empty file is: the code then shows if that is changed
-    IF FileSize > 0 OR SUB(ZipEntryName, LEN(ZipEntryName), 1) <> '/'
+    IF FileSize > 0 OR NOT SELF.IsFolder(ZipEntryName, zipfi.external_fa)
       RETURN SELF.AddAesFile(ZipHandle, ZipEntryName, EntryInfo, hFile, FileSize, ReadBuf, ZipMutex, UseStoreMethod)
     END
   END
@@ -193,6 +193,11 @@ ZipWriterClass.IsBlankPassword PROCEDURE()
   SELF.Errors.SetError('ZipWriterClass: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
   RETURN TRUE
 
+! TRUE if an entry without data is a folder. The same rule as in ZipReaderClass
+ZipWriterClass.IsFolder PROCEDURE(*CSTRING ZipEntryName, ULONG Attributes)
+  CODE
+  RETURN CHOOSE(SUB(ZipEntryName, LEN(ZipEntryName), 1) = '/' OR BAND(Attributes, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, TRUE, FALSE)
+
 ! Returns 0 if Options.Encryption can be used, otherwise the error. Never goes on with
 ! another encryption, or without, than the caller asked for
 ZipWriterClass.CheckEncryption PROCEDURE()
@@ -248,6 +253,7 @@ Position      ULONG,AUTO                             ! In ReadBuf
 Step          ULONG,AUTO
 Fill          ULONG                                  ! Bytes in PieceCompBuf
 Flush         LONG,AUTO
+DeflateResult LONG,AUTO
 Result        LONG,AUTO
 CloseResult   LONG,AUTO
   CODE
@@ -336,12 +342,12 @@ WriteEntry ROUTINE
       DO CompressAndWrite
     END
     IF Result = 0 AND NOT Ready THEN Result = SELF.Aes.Finish(Code).
-    IF Result <> 0
-      SELF.Trace('AddFileToZip: AES failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
-      IF Result <> CZ_ZIP_ERR_CANCELLED THEN Result = CZ_ZIP_ERR_INCOMPLETE.
-      IF NOT Ready THEN SELF.Aes.Finish(Code).            ! The code of what is there. It is made wrong here
-      Code[1] = CHR(BXOR(VAL(Code[1]), 0FFh))
-    END
+  END
+  IF Result <> 0                                     ! Also if OpenAesEntry could not write the salt
+    SELF.Trace('AddFileToZip: AES failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+    IF Result <> CZ_ZIP_ERR_CANCELLED THEN Result = CZ_ZIP_ERR_INCOMPLETE.
+    IF NOT Ready THEN SELF.Aes.Finish(Code).         ! The code of what is there. It is made wrong here
+    Code[1] = CHR(BXOR(VAL(Code[1]), 0FFh))
   END
   CloseResult = SELF.CloseAesEntry(ZipHandle, Code, Done)
   IF CloseResult <> 0
@@ -366,21 +372,17 @@ CompressAndWrite ROUTINE
       LOOP
         zs.next_out = ADDRESS(SELF.PieceCompBuf) + Fill
         zs.avail_out = SIZE(SELF.PieceCompBuf) - Fill
-        Result = SELF.ZipApi.deflate(ADDRESS(zs), Flush)
+        DeflateResult = SELF.ZipApi.deflate(ADDRESS(zs), Flush)
         Fill = SIZE(SELF.PieceCompBuf) - zs.avail_out
-        IF Result = CZ_Z_STREAM_END OR ((Result = CZ_Z_OK OR Result = CZ_Z_BUF_ERROR) AND zs.avail_out = 0)
-          CloseResult = Result
+        IF DeflateResult = CZ_Z_STREAM_END OR ((DeflateResult = CZ_Z_OK OR DeflateResult = CZ_Z_BUF_ERROR) AND zs.avail_out = 0)
           Result = SELF.WriteAesPieces(ZipHandle, ADDRESS(SELF.PieceCompBuf), Fill)
           IF Result <> 0 THEN EXIT.
           Fill = 0
-          IF CloseResult = CZ_Z_STREAM_END THEN BREAK.
+          IF DeflateResult = CZ_Z_STREAM_END THEN BREAK.
           CYCLE                                      ! There can be more output
         END
-        IF Flush = CZ_Z_NO_FLUSH AND zs.avail_in = 0 AND (Result = CZ_Z_OK OR Result = CZ_Z_BUF_ERROR)
-          Result = 0
-          BREAK
-        END
-        IF Result = CZ_Z_OK THEN CYCLE.
+        IF Flush = CZ_Z_NO_FLUSH AND zs.avail_in = 0 AND (DeflateResult = CZ_Z_OK OR DeflateResult = CZ_Z_BUF_ERROR) THEN BREAK.
+        IF DeflateResult = CZ_Z_OK THEN CYCLE.
         Result = CZ_ZIP_ERR_ADD_FILE
         EXIT
       END
@@ -1058,7 +1060,7 @@ Result        LONG,AUTO
 CNull         CSTRING(2)
 MethodToUse   LONG
 HasPassword   BYTE
-AesPassword  CSTRING(256)
+AesPassword   CSTRING(256)
 Salt          STRING(16)
 Verifier      STRING(CZ_AES_VERIFIER_SIZE)
 Code          STRING(CZ_AES_CODE_SIZE)
@@ -1095,7 +1097,7 @@ CloseResult   LONG,AUTO
 
   IF SELF.Options.Encryption = CZ_ZIP_ENCRYPT_AES256
     ! Only folders are not encrypted
-    IF CompSize > 0 OR UncSize > 0 OR (SUB(ZipEntryName, LEN(ZipEntryName), 1) <> '/' AND BAND(zipfi.external_fa, CZ_FILE_ATTRIBUTE_DIRECTORY) = 0)
+    IF CompSize > 0 OR UncSize > 0 OR NOT SELF.IsFolder(ZipEntryName, zipfi.external_fa)
       DO WriteWithAes
       RETURN Result
     END

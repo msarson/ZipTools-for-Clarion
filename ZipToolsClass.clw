@@ -426,6 +426,9 @@ CutFile                     CSTRING(CZ_NAME_SIZE)    ! its entry was cut short b
 WriteFailed                 BYTE
 CloseFailed                 BYTE
 WorkerMissing               BYTE                     ! a worker did not run, so its files are not in the zip
+Aes                         &ZipAesClass             ! only to try if Windows can encrypt
+AesSalt                     STRING(16)
+AesResult                   LONG,AUTO
   CODE
   SELF.CancelRequest = FALSE                         ! an earlier request does not count
   SELF.LastAsked = 0
@@ -450,6 +453,19 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
     END
     IF NOT SELF.ZipApi.CanUseAes(FALSE)
       Self.Errors.SetError('CreateZipFile: a DLL lacks a function for AES', CZ_ZIP_ERR_DLL)
+      RETURN 1
+    END
+    ! Try the encryption of Windows too. Later it would fail for every file, and an
+    ! existing ZIP would be replaced by one without them
+    AesResult = CZ_ZIP_ERR_ALLOC
+    Aes &= NEW ZipAesClass
+    IF NOT Aes &= NULL
+      AesResult = Aes.NewSalt(AesSalt)
+      IF AesResult = 0 THEN AesResult = Aes.Start(Options.Password, ADDRESS(AesSalt), 3).
+      DISPOSE(Aes)                                   ! Removes the key
+    END
+    IF AesResult <> 0
+      Self.Errors.SetError('CreateZipFile: Windows cannot encrypt with AES', AesResult)
       RETURN 1
     END
   END
