@@ -2,7 +2,7 @@
 
 All notable changes to the ZipTools project will be documented in this file.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-30
 
 ### ⚠️ Breaking Changes ⚠️
 - Only in Clarion 12 versions with `USTRING`: the fields for file names in `ZipQueueType`, `ZipOptionsType`, `UnzipOptionsType` and the classes are larger, 781 bytes instead of 261. **Compile all programs and DLLs that use the library again, together.** The limits of `ZipToolsClass` stay the same, and code that uses these fields compiles unchanged. A queue record needs more memory. Other Clarion versions are not affected (#43)
