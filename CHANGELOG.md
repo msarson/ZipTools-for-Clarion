@@ -18,6 +18,11 @@ All notable changes to the ZipTools project will be documented in this file.
 - Extract, test and add to ZIPs with AES-128, AES-192 and AES-256, also from other ZIP programs. This needs no setting (#42)
 - `ZipWriterClass.FinishAes`, for programs that call `AddFileToZip` or `WritePrecompressedToZip` themselves with AES (#42)
 
+## [1.7.1] - 2026-12-30
+
+### Fixed
+- `CreateZipFile` could crash the program in `ClaRUN.dll` while it started its worker threads, also with one thread. This was rare. All earlier versions of the library have it; it was seen with Clarion 10 and 12 (#47)
+
 ## [1.7.0] - 2026-12-30
 
 ### ⚠️ Breaking Changes ⚠️
