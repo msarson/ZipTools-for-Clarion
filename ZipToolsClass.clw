@@ -426,6 +426,9 @@ CutFile                     CSTRING(CZ_NAME_SIZE)    ! its entry was cut short b
 WriteFailed                 BYTE
 CloseFailed                 BYTE
 WorkerMissing               BYTE                     ! a worker did not run, so its files are not in the zip
+Aes                         &ZipAesClass             ! only to try if Windows can encrypt
+AesSalt                     STRING(16)
+AesResult                   LONG,AUTO
   CODE
   SELF.CancelRequest = FALSE                         ! an earlier request does not count
   SELF.LastAsked = 0
@@ -441,6 +444,30 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
     ! Clarion sees only spaces as blank, so the files would be stored unencrypted
     Self.Errors.SetError('CreateZipFile: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
     RETURN 1
+  END
+  IF Options.Encryption <> CZ_ZIP_ENCRYPT_ZIPCRYPTO
+    ! Never write something else than what was asked for
+    IF Options.Encryption <> CZ_ZIP_ENCRYPT_AES256 OR Options.Password = ''
+      Self.Errors.SetError('CreateZipFile: unknown Encryption, or AES without a password', CZ_ZIP_ERR_INVALID_PARAMETER)
+      RETURN 1
+    END
+    IF NOT SELF.ZipApi.CanUseAes(FALSE)
+      Self.Errors.SetError('CreateZipFile: a DLL lacks a function for AES', CZ_ZIP_ERR_DLL)
+      RETURN 1
+    END
+    ! Try the encryption of Windows too. Later it would fail for every file, and an
+    ! existing ZIP would be replaced by one without them
+    AesResult = CZ_ZIP_ERR_ALLOC
+    Aes &= NEW ZipAesClass
+    IF NOT Aes &= NULL
+      AesResult = Aes.NewSalt(AesSalt)
+      IF AesResult = 0 THEN AesResult = Aes.Start(Options.Password, ADDRESS(AesSalt), 3).
+      DISPOSE(Aes)                                   ! Removes the key
+    END
+    IF AesResult <> 0
+      Self.Errors.SetError('CreateZipFile: Windows cannot encrypt with AES', AesResult)
+      RETURN 1
+    END
   END
   Self.Options = Options
   ZipComment = CHOOSE(Self.Options.Comment <> '', CLIP(Self.Options.Comment), CLIP(Self.Comment))
@@ -638,6 +665,7 @@ WorkerMissing               BYTE                     ! a worker did not run, so 
   IF StartStopped AND AssignedCount < RECORDS(WorkQueue) THEN Cancelled = TRUE.
   DO CollectErrors
   DO CloseZip
+  IF NOT Cancelled AND NOT CloseFailed THEN DO FinishAes.
   IF Cancelled
     DO CleanUpCancel
   ELSIF TempPath
@@ -819,6 +847,28 @@ CloseZip ROUTINE
     END
   END
 
+! The last pass for entries with AES: see ZipWriterClass.FinishAes. Also each time files are
+! added to a zip, whatever their encryption: that completes a zip where this pass was
+! interrupted. It takes a fraction of a second, and a cancel does not stop it
+FinishAes ROUTINE
+  DATA
+PassResult  LONG,AUTO
+  CODE
+  IF Self.Options.Encryption <> CZ_ZIP_ENCRYPT_AES256 AND AppendMode <> CZ_ZIP_APPEND_STATUS_ADDINZIP THEN EXIT.
+  IF TempPath
+    PassResult = SELF.Writer.FinishAes(TempPath, 0)
+  ELSE
+    PassResult = SELF.Writer.FinishAes(FullPath, CHOOSE(AppendMode = CZ_ZIP_APPEND_STATUS_ADDINZIP AND FirstPos > 0, FirstPos, 0))
+  END
+  ! Without AES there is nothing of this call that could have gone wrong
+  IF PassResult <> 0 AND Self.Options.Encryption = CZ_ZIP_ENCRYPT_AES256
+    CloseFailed = TRUE                               ! so an existing zip is not replaced
+    ErrorCount += 1
+    IF Self.Errors.GetErrorCode() = CZ_Z_OK
+      Self.Errors.SetError('CreateZipFile: the last step for AES failed', PassResult)
+    END
+  END
+
 !--------------------------------------------------------------------
 ! PrepareReplace - Prepares writing to a temporary file instead of an existing zip
 !
@@ -915,8 +965,14 @@ Clean       BYTE(FALSE)
           Self.ErrorFile = CutFile
         END
       END
-      ! An earlier file can also have failed halfway
-      IF Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_INCOMPLETE THEN Clean = TRUE.
+      ! The files that were completely added stay in the zip
+      DO FinishAes
+      IF CloseFailed
+        Self.Errors.SetError('CreateZipFile: cancelled, and the last step for AES failed', CZ_ZIP_ERR_FILE_CLOSE)
+        Self.ErrorFile = ''
+      ELSIF Self.Errors.GetErrorCode() <> CZ_ZIP_ERR_INCOMPLETE
+        Clean = TRUE                                 ! an earlier file can also have failed halfway
+      END
     END
   ELSE
     LOOP Tries = 1 TO 10                             ! a virus scanner can have it open for a moment

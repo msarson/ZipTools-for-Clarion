@@ -134,6 +134,7 @@ CZ_ZIP_ERR_DLL                 EQUATE(-213)   ! zlibwapi.dll cannot be used, or 
 CZ_ZIP_ERR_NAME                EQUATE(-214)   ! File name cannot be converted between code pages, or is too long
 CZ_ZIP_ERR_CANCELLED           EQUATE(-215)   ! Stopped by the Cancel button, Esc or ZipToolsClass.Cancel
 CZ_ZIP_ERR_NOT_FOUND           EQUATE(-216)   ! A file or pattern given to ExtractFiles is not in the ZIP
+CZ_ZIP_ERR_PASSWORD            EQUATE(-217)   ! Wrong password for a file with AES encryption
 
 !*************************************************************************
 ! Thread Notification Codes
@@ -174,6 +175,21 @@ CZ_ZIP_OVERWRITE_APPEND     EQUATE(3)  ! Append to existing zip (created if it d
 UZ_OVERWRITE_ASK         EQUATE(0)  ! Prompt user if file exists
 UZ_OVERWRITE_FAIL        EQUATE(1)  ! Keep existing files, extract the rest, return -1002
 UZ_OVERWRITE_SILENT      EQUATE(2)  ! Overwrite existing files without asking
+
+!====================================
+! ZipOptionsType.Encryption: used when there is a password. For extraction nothing
+! has to be set: each entry says how it is encrypted
+!====================================
+CZ_ZIP_ENCRYPT_ZIPCRYPTO EQUATE(0)      ! The old ZIP encryption: every ZIP program can read it, but it is weak
+CZ_ZIP_ENCRYPT_AES256    EQUATE(1)      ! AES-256: strong, but not every ZIP program can read it
+
+!====================================
+! Entries with AES (the AE-1 and AE-2 format)
+!====================================
+CZ_AES_METHOD            EQUATE(99)     ! Compression method in the headers; the real one is in the extra field
+CZ_AES_FIELD             EQUATE(9901h)  ! Number of that extra field
+CZ_AES_VERIFIER_SIZE     EQUATE(2)      ! Bytes after the salt that tell if the password can be right
+CZ_AES_CODE_SIZE         EQUATE(10)     ! Bytes after the data that tell if it was changed
 
 CZ_END_OF_LIST  EQUATE(-100)
 

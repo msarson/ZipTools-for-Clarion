@@ -86,6 +86,7 @@ Password      CSTRING(256)
 Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
 ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
 Comment       CSTRING(512)
+Encryption    BYTE       ! With a password: 0=ZipCrypto, 1=AES-256. See the CZ_ZIP_ENCRYPT equates
              END
 
 UnzipOptionsType GROUP,TYPE
@@ -121,6 +122,7 @@ Password      CSTRING(256)
 Overwrite     BYTE       ! 0=Ask to Overwrite, 1=Fail if exists, 2=Overwrite silently, 3=Append
 ShowProgress  BYTE       ! TRUE = show progress window, FALSE = run silent
 Comment       CSTRING(512)
+Encryption    BYTE       ! With a password: 0=ZipCrypto, 1=AES-256. See the CZ_ZIP_ENCRYPT equates
              END
 
 UnzipOptionsWType GROUP,TYPE

@@ -231,6 +231,7 @@ TargetSize ULONG             ! Target size for this thread
   Self.Options.Overwrite = zipBase.Options.Overwrite
   Self.Options.ShowProgress = zipBase.Options.ShowProgress
   Self.Options.Comment = zipBase.Options.Comment
+  Self.Options.Encryption = zipBase.Options.Encryption
    
   ! If TotalFileSize is provided, use size-based distribution
   IF OMITTED(TotalFileSize) OR TotalFileSize = 0

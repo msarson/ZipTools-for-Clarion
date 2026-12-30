@@ -52,12 +52,28 @@ AddFileToZip(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG 
 
 `CompressionLevel` sets the deflate level and `Options.Password` the password. A password of only spaces is refused (-209).
 
+With `Options.Encryption = CZ_ZIP_ENCRYPT_AES256` the file is encrypted with AES-256. Call [FinishAes](#finishaes) after `zipClose`. The contents of `ReadBuf` are then encrypted too.
+
 **Returns:** 0 on success, error code on failure. After -1010 the ZIP has an entry that is not complete:
 
 - If writing failed, the entry is normally damaged. Extraction stops there with an error
 - If reading failed, the entry has only the first part of the file. Extraction gives no error
 
 `CancelFlag` can refer to a `LONG`. When that is not 0, the method stops and returns -215. If `EntryCut` is then TRUE, the ZIP ends with an entry that is not complete: `RemoveLastEntry` takes it out. `WriteFailed` is TRUE if the ZIP itself could not be written.
+
+### `FinishAes`
+
+The last step for a ZIP with AES. Call it after `zipClose` if you call `AddFileToZip` or `WritePrecompressedToZip` yourself with AES. `CreateZipFile` does it for you. Without it, only this library can read those files. It is no problem to call it twice.
+
+```clarion
+FinishAes(*CSTRING ZipPath, REAL FirstPos),LONG
+```
+
+**Parameters:**
+- `ZipPath`: The ZIP file. It must be closed
+- `FirstPos`: 0 for a new ZIP. When files were added, the result of `FindDirectory` before that. Older files with a problem then give no error
+
+**Returns:** 0 on success, otherwise -1005
 
 ### `FindDirectory`
 
@@ -128,7 +144,7 @@ ReadFileToBuffer(STRING FileName, *STRING BufRef, ULONG MaxSize, *ULONG OutSize,
 
 ### `WritePrecompressedToZip`
 
-Writes data that is already compressed to the ZIP file, for example the result of `CompressFileToBuffer`. The data is stored unchanged, with the size and CRC you give, and encrypted if `Options.Password` is set. An empty file is never encrypted.
+Writes data that is already compressed to the ZIP file, for example the result of `CompressFileToBuffer`. The data is stored unchanged, with the size and CRC you give, and encrypted if `Options.Password` is set. An empty file is only encrypted with AES. After writing with AES, call [FinishAes](#finishaes).
 
 ```clarion
 WritePrecompressedToZip(LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, LONG pCompBuf, ULONG CompSize, ULONG UncSize, ULONG Crc, *IMutex ZipMutex, BYTE UseStoreMethod, <*CSTRING OriginalFilePath>)
@@ -187,7 +203,7 @@ MyZipWriter.Options.Password = 'secret'            ! Optional password
 MyZipWriter.CompressionLevel = CZ_Z_DEFAULT_LEVEL  ! Deflate level 1-9 for the next entry
 ```
 
-ZIP passwords (ZipCrypto) are weak protection, and AES is not supported.
+`Options.Encryption` is `CZ_ZIP_ENCRYPT_ZIPCRYPTO` (0, the default), which is weak protection, or `CZ_ZIP_ENCRYPT_AES256` (1). See [AES](ZipToolsClass.md#aes).
 
 ### `ZipCompBuf` and `ZipCompCap`
 

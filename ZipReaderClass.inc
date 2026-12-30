@@ -14,6 +14,7 @@
     INCLUDE('ZipFileUtilitiesClass.inc'),ONCE
     INCLUDE('ZipErrorClass.inc'),ONCE
     INCLUDE('ZipStringUtilsClass.inc'),ONCE
+    INCLUDE('ZipAesClass.inc'),ONCE
 
 ! Files written by the current ExtractZipFile or ExtractFiles call
 UnzipWrittenQueueType QUEUE,TYPE

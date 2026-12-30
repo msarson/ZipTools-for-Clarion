@@ -9,6 +9,9 @@
           MEMBER
   include('CWSYNCHM.INC'),once
           MAP
+            MODULE('zw c functions')
+              zw_memcpy(LONG lpDest, LONG lpSource, LONG nCount),LONG,PROC,NAME('_memcpy')
+            END
           END
   Include('ZipWriterClass.inc'),ONCE
   INCLUDE('ZipToolsClass.inc'),ONCE
@@ -31,6 +34,7 @@ ZipWriterClass.Destruct  PROCEDURE()
   CODE
   DISPOSE(Self.ZipCompBuf)
   DISPOSE(Self.PieceCompBuf)
+  DISPOSE(Self.Aes)
   Dispose(Self.ZipApi)
   Dispose(Self.Errors)
   Dispose(Self.StringUtils)
@@ -63,7 +67,11 @@ ZipWriterClass.Destruct  PROCEDURE()
 !   the ZIP has no data of the file, except when it is CZ_ZIP_ERR_CANCELLED and
 !   EntryCut is set: then the last entry has only the first part. RemoveLastEntry can
 !   take it out once the ZIP is closed. A password of only spaces is refused with
-!   CZ_ZIP_ERR_INVALID_PARAMETER
+!   CZ_ZIP_ERR_INVALID_PARAMETER.
+!   With Options.Encryption = CZ_ZIP_ENCRYPT_AES256 the caller must call FinishAes after
+!   zipClose. CZ_ZIP_ERR_INVALID_PARAMETER if there is no password then, CZ_ZIP_ERR_DLL if
+!   a DLL lacks a function for it, CZ_ZIP_ERR_INTERNAL if Windows gave no random bytes or
+!   could not encrypt. If reading failed, extraction of that entry does give an error
 !--------------------------------------------------------------------
 ZipWriterClass.AddFileToZip PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
 BufAddress    LONG,AUTO
@@ -79,12 +87,21 @@ Result        LONG,AUTO
 CloseResult   LONG,AUTO
   CODE
   IF SELF.IsBlankPassword() THEN RETURN CZ_ZIP_ERR_INVALID_PARAMETER.
+  Result = SELF.CheckEncryption()
+  IF Result <> 0 THEN RETURN Result.
   BufAddress = ADDRESS(ReadBuf)
   EntryInfo = zipfi
   SELF.StringUtils.Start()
   SELF.StringUtils.SetValue(ZipEntryName)
   SELF.StringUtils.ReplaceAll('\', '/')
   ZipEntryName = SELF.StringUtils.GetValue()
+
+  IF SELF.Options.Encryption = CZ_ZIP_ENCRYPT_AES256
+    ! Only folders are not encrypted. An empty file is: the code then shows if that is changed
+    IF FileSize > 0 OR NOT SELF.IsFolder(ZipEntryName, zipfi.external_fa)
+      RETURN SELF.AddAesFile(ZipHandle, ZipEntryName, EntryInfo, hFile, FileSize, ReadBuf, ZipMutex, UseStoreMethod)
+    END
+  END
 
   Zip64 = CHOOSE(FileSize >= CZ_ZIP64_FROM, 1, 0)
   ! Folders and empty files have no data to encrypt
@@ -175,6 +192,245 @@ ZipWriterClass.IsBlankPassword PROCEDURE()
   IF LEN(SELF.Options.Password) = 0 OR SELF.Options.Password <> '' THEN RETURN FALSE.
   SELF.Errors.SetError('ZipWriterClass: the password has only spaces', CZ_ZIP_ERR_INVALID_PARAMETER)
   RETURN TRUE
+
+! TRUE if an entry without data is a folder. The same rule as in ZipReaderClass
+ZipWriterClass.IsFolder PROCEDURE(*CSTRING ZipEntryName, ULONG Attributes)
+  CODE
+  RETURN CHOOSE(SUB(ZipEntryName, LEN(ZipEntryName), 1) = '/' OR BAND(Attributes, CZ_FILE_ATTRIBUTE_DIRECTORY) <> 0, TRUE, FALSE)
+
+! Returns 0 if Options.Encryption can be used, otherwise the error. Never goes on with
+! another encryption, or without, than the caller asked for
+ZipWriterClass.CheckEncryption PROCEDURE()
+  CODE
+  CASE SELF.Options.Encryption
+  OF CZ_ZIP_ENCRYPT_ZIPCRYPTO
+    RETURN 0
+  OF CZ_ZIP_ENCRYPT_AES256
+    IF SELF.Options.Password <> ''
+      IF SELF.ZipApi.CanUseAes(FALSE)
+        IF SELF.Aes &= NULL THEN SELF.Aes &= NEW ZipAesClass.
+        RETURN CHOOSE(SELF.Aes &= NULL, CZ_ZIP_ERR_ALLOC, 0)
+      END
+      SELF.Errors.SetError('ZipWriterClass: a DLL lacks a function for AES', CZ_ZIP_ERR_DLL)
+      RETURN CZ_ZIP_ERR_DLL
+    END
+    SELF.Errors.SetError('ZipWriterClass: AES needs a password', CZ_ZIP_ERR_INVALID_PARAMETER)
+  ELSE
+    SELF.Errors.SetError('ZipWriterClass: unknown value of Encryption', CZ_ZIP_ERR_INVALID_PARAMETER)
+  END
+  RETURN CZ_ZIP_ERR_INVALID_PARAMETER
+
+!--------------------------------------------------------------------
+! AddAesFile - The work of AddFileToZip for a file with AES-256
+!
+! An entry has the salt, 2 bytes to check the password, the encrypted data and the code
+! of 10 bytes. It gets no CRC (version AE-2): that would tell something about the file.
+!
+! A file that fits in the buffer is compressed and encrypted before the ZIP is locked.
+! For a larger one only the key is made before that.
+!
+! If it stops halfway, the entry gets a code that is certainly wrong. So extraction
+! refuses the entry, and never takes the first part for the whole file.
+!--------------------------------------------------------------------
+ZipWriterClass.AddAesFile PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG hFile, REAL FileSize, *STRING ReadBuf, *IMutex ZipMutex, BYTE UseStoreMethod)
+Password      CSTRING(256)
+Salt          STRING(16)
+Verifier      STRING(CZ_AES_VERIFIER_SIZE)
+Code          STRING(CZ_AES_CODE_SIZE)
+BytesRead     ULONG
+Done          REAL                                   ! Bytes of the file that are in the entry
+Whole         BYTE                                   ! The whole file is in ReadBuf
+Stored        BYTE
+Ready         BYTE                                   ! The data is encrypted already
+CompSize      ULONG
+IsText        BYTE
+pData         LONG
+DataSize      ULONG
+zs            LIKE(z_stream_s_type)
+ZlibVersion   CSTRING(CZ_ZLIB_VERSION)
+StreamOpen    BYTE
+Position      ULONG,AUTO                             ! In ReadBuf
+Step          ULONG,AUTO
+Fill          ULONG                                  ! Bytes in PieceCompBuf
+Flush         LONG,AUTO
+DeflateResult LONG,AUTO
+Result        LONG,AUTO
+CloseResult   LONG,AUTO
+  CODE
+  Result = SELF.ReadPiece(hFile, ReadBuf, FileSize, BytesRead)
+  IF Result <> 0 THEN RETURN Result.
+  Stored = CHOOSE(UseStoreMethod = TRUE OR FileSize = 0, TRUE, FALSE)
+  Whole = CHOOSE(BytesRead = FileSize AND BytesRead <= CZ_ZIP_PIECE_SIZE, TRUE, FALSE)
+  IF Whole AND NOT Stored
+    CompSize = SELF.CompressPiece(ReadBuf, BytesRead, IsText)
+    IF IsText THEN zipfi.internal_fa = CZ_Z_ASCII.
+  END
+
+  Password = CLIP(SELF.Options.Password)
+  Result = SELF.Aes.NewSalt(Salt)
+  IF Result = 0 THEN Result = SELF.Aes.Start(Password, ADDRESS(Salt), 3).
+  CLEAR(Password)
+  IF Result <> 0
+    SELF.Trace('AddFileToZip: no key for AES, Result=' & Result & ' Entry=' & ZipEntryName)
+    SELF.Errors.SetError('AddFileToZip: Windows could not make a key for AES', Result)
+    RETURN Result
+  END
+  Verifier = SELF.Aes.Verifier
+
+  IF Stored AND Whole
+    pData = ADDRESS(ReadBuf)
+    DataSize = BytesRead
+    Ready = TRUE
+  ELSIF CompSize > 0
+    pData = ADDRESS(SELF.PieceCompBuf)
+    DataSize = CompSize
+    Ready = TRUE
+  ELSIF NOT Stored
+    IF SELF.PieceCompBuf &= NULL                     ! CompressPiece may not have been called yet
+      SELF.PieceCompBuf &= NEW STRING(CZ_ZIP_PIECE_SIZE + CZ_ZIP_PIECE_SIZE / 1000 + 100)
+      IF SELF.PieceCompBuf &= NULL
+        SELF.Aes.Stop()
+        RETURN CZ_ZIP_ERR_ALLOC
+      END
+    END
+    CLEAR(zs)
+    IF SELF.ZipApi.deflateInit2_(zs, SELF.CompressionLevel, CZ_Z_DEFLATED, -CZ_Z_WINDOW_BITS, CZ_Z_MEM_LEVEL, CZ_Z_DEFAULT_STRATEGY, ZlibVersion, SIZE(zs)) <> CZ_Z_OK
+      SELF.Aes.Stop()
+      RETURN CZ_ZIP_ERR_ADD_FILE
+    END
+    StreamOpen = TRUE
+  END
+  IF Ready
+    Result = SELF.Aes.Encrypt(pData, DataSize)
+    IF Result = 0 THEN Result = SELF.Aes.Finish(Code).
+    IF Result <> 0
+      SELF.Aes.Stop()
+      RETURN Result
+    END
+  END
+
+  IF NOT ZipMutex &= NULL THEN ZipMutex.Wait().
+  IF SELF.Stopping()
+    Result = CZ_ZIP_ERR_CANCELLED                    ! as in AddFileToZip: nothing may come after a cut entry
+  ELSE
+    Result = SELF.OpenAesEntry(ZipHandle, ZipEntryName, zipfi, CHOOSE(Stored = TRUE, CZ_Z_STORE, CZ_Z_DEFLATED), |
+      CHOOSE(FileSize >= CZ_ZIP64_FROM, 1, 0), Salt, Verifier)
+    IF Result = 0 OR Result = CZ_ZIP_ERR_INCOMPLETE THEN DO WriteEntry.
+  END
+  IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
+  IF StreamOpen THEN SELF.ZipApi.deflateEnd(zs).
+  CLEAR(zs)
+  SELF.Aes.Stop()                                    ! Removes the keys, also after an error or a cancel
+  RETURN Result
+
+! The entry is open. It is closed too, whatever happens
+WriteEntry ROUTINE
+  IF Result = 0
+    IF Ready
+      Result = SELF.WritePiece(ZipHandle, pData, DataSize)
+      IF Result = 0 THEN Done = FileSize.
+    ELSIF Stored
+      LOOP
+        Result = SELF.WriteAesPieces(ZipHandle, ADDRESS(ReadBuf), BytesRead)
+        IF Result <> 0 THEN BREAK.
+        Done += BytesRead
+        IF Done >= FileSize THEN BREAK.
+        Result = SELF.ReadPiece(hFile, ReadBuf, FileSize - Done, BytesRead)
+        IF Result <> 0 THEN BREAK.
+      END
+    ELSE
+      DO CompressAndWrite
+    END
+    IF Result = 0 AND NOT Ready THEN Result = SELF.Aes.Finish(Code).
+  END
+  IF Result <> 0                                     ! Also if OpenAesEntry could not write the salt
+    SELF.Trace('AddFileToZip: AES failed after ' & Done & ' of ' & FileSize & ' bytes, Result=' & Result & ' Entry=' & ZipEntryName)
+    IF Result <> CZ_ZIP_ERR_CANCELLED THEN Result = CZ_ZIP_ERR_INCOMPLETE.
+    IF NOT Ready THEN SELF.Aes.Finish(Code).         ! The code of what is there. It is made wrong here
+    Code[1] = CHR(BXOR(VAL(Code[1]), 0FFh))
+  END
+  CloseResult = SELF.CloseAesEntry(ZipHandle, Code, Done)
+  IF CloseResult <> 0
+    Result = CZ_ZIP_ERR_INCOMPLETE                   ! also after a cancel, as in AddFileToZip
+    SELF.WriteFailed = TRUE
+  END
+  IF Result = CZ_ZIP_ERR_CANCELLED THEN SELF.EntryCut = TRUE.
+
+! Compresses the file through PieceCompBuf. Encrypts and writes that each time it is full
+CompressAndWrite ROUTINE
+  LOOP
+    Position = 0
+    LOOP WHILE Position < BytesRead
+      IF SELF.Stopping()
+        Result = CZ_ZIP_ERR_CANCELLED
+        EXIT
+      END
+      Step = CHOOSE(BytesRead - Position > CZ_ZIP_WORK_STEP, CZ_ZIP_WORK_STEP, BytesRead - Position)
+      zs.next_in = ADDRESS(ReadBuf) + Position
+      zs.avail_in = Step
+      Flush = CHOOSE(Done + Step >= FileSize, CZ_Z_FINISH, CZ_Z_NO_FLUSH)
+      LOOP
+        zs.next_out = ADDRESS(SELF.PieceCompBuf) + Fill
+        zs.avail_out = SIZE(SELF.PieceCompBuf) - Fill
+        DeflateResult = SELF.ZipApi.deflate(ADDRESS(zs), Flush)
+        Fill = SIZE(SELF.PieceCompBuf) - zs.avail_out
+        IF DeflateResult = CZ_Z_STREAM_END OR ((DeflateResult = CZ_Z_OK OR DeflateResult = CZ_Z_BUF_ERROR) AND zs.avail_out = 0)
+          Result = SELF.WriteAesPieces(ZipHandle, ADDRESS(SELF.PieceCompBuf), Fill)
+          IF Result <> 0 THEN EXIT.
+          Fill = 0
+          IF DeflateResult = CZ_Z_STREAM_END THEN BREAK.
+          CYCLE                                      ! There can be more output
+        END
+        IF Flush = CZ_Z_NO_FLUSH AND zs.avail_in = 0 AND (DeflateResult = CZ_Z_OK OR DeflateResult = CZ_Z_BUF_ERROR) THEN BREAK.
+        IF DeflateResult = CZ_Z_OK THEN CYCLE.
+        Result = CZ_ZIP_ERR_ADD_FILE
+        EXIT
+      END
+      Position += Step
+      Done += Step
+    END
+    IF Done >= FileSize THEN EXIT.
+    Result = SELF.ReadPiece(hFile, ReadBuf, FileSize - Done, BytesRead)
+    IF Result <> 0 THEN EXIT.
+  END
+
+! Opens an entry for AES and writes what comes before the data. If the entry is not open the
+! result is the same as in AddFileToZip. CZ_ZIP_ERR_INCOMPLETE: it is open, but writing failed
+ZipWriterClass.OpenAesEntry PROCEDURE(LONG ZipHandle, *CSTRING ZipEntryName, *zip_fileinfo_s zipfi, LONG Method, LONG Zip64, *STRING Salt, *STRING Verifier)
+NoPassword    CSTRING(2)
+Result        LONG,AUTO
+  CODE
+  Result = SELF.ZipApi.zipOpenNewEntry(ZipHandle, ZipEntryName, zipfi, Method, SELF.CompressionLevel, NoPassword, 0, Zip64, 1, 1)
+  IF Result <> CZ_ZIP_OK
+    SELF.Trace('OpenAesEntry: open failed, Result=' & Result & ' Entry=' & ZipEntryName)
+    IF Result = CZ_ZIP_ERRNO THEN SELF.WriteFailed = TRUE.
+    IF Result = CZ_ZIP_ERR_DLL OR Result = CZ_ZIP_ERR_NAME THEN RETURN Result.
+    RETURN CZ_ZIP_ERR_ADD_FILE
+  END
+  Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(Salt), SIZE(Salt))
+  IF Result = CZ_ZIP_OK THEN Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(Verifier), SIZE(Verifier)).
+  IF Result <> CZ_ZIP_OK
+    SELF.WriteFailed = TRUE
+    RETURN CZ_ZIP_ERR_INCOMPLETE
+  END
+  RETURN 0
+
+! Writes the code and closes the entry. Does not look at a cancel: the entry must have its code
+ZipWriterClass.CloseAesEntry PROCEDURE(LONG ZipHandle, *STRING Code, REAL FileSize)
+Result        LONG,AUTO
+CloseResult   LONG,AUTO
+  CODE
+  Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(Code), SIZE(Code))
+  CloseResult = SELF.ZipApi.zipCloseFileInZipRaw64(ZipHandle, FileSize, 0)
+  RETURN CHOOSE(Result <> CZ_ZIP_OK, Result, CloseResult)
+
+! Encrypts data where it is, and writes it to the open entry
+ZipWriterClass.WriteAesPieces PROCEDURE(LONG ZipHandle, LONG pData, ULONG Size)
+Result        LONG,AUTO
+  CODE
+  Result = SELF.Aes.Encrypt(pData, Size)
+  IF Result <> 0 THEN RETURN Result.
+  RETURN SELF.WritePiece(ZipHandle, pData, Size)
 
 ! TRUE if the operation is cancelled
 ZipWriterClass.Stopping PROCEDURE()
@@ -516,6 +772,172 @@ CheckAndRemove ROUTINE
   END
 
 !--------------------------------------------------------------------
+! FinishAes - Gives entries with AES their real compression method, 99
+!
+! The DLL refuses to write method 99. So such an entry is first written with the method
+! of the data inside it, 0 or 8, and with everything else as it must be. This changes
+! that number after zipClose: first in the local headers, then in the directory, which
+! is written at once. The file keeps its size.
+!
+! If it stops halfway, the entries that it did not get to have method 0 or 8 in the
+! directory. ZipReaderClass still reads those, and running this again completes them:
+! CreateZipFile does that each time it adds to a ZIP. Entries of another program are
+! only changed if they are exactly like that too.
+!
+! Parameters:
+!   ZipPath  - The ZIP file. It must be closed
+!   FirstPos - Where the entries start that were just written: 0 for a new ZIP, otherwise
+!              see FindDirectory
+!
+! Returns:
+!   0 if every entry with AES from FirstPos on is right now, otherwise
+!   CZ_ZIP_ERR_FILE_CLOSE. An older entry that is not right is no error
+!--------------------------------------------------------------------
+ZipWriterClass.FinishAes PROCEDURE(*CSTRING ZipPath, REAL FirstPos)
+hFile         LONG,AUTO
+ZipEnd        LIKE(ZipEndType)
+Dir           &STRING                                ! The directory
+Header        &STRING                                ! Local header with name and extra field
+Method        STRING('<99,0>')
+Pos           LONG(1)                                ! Record in Dir
+Size          LONG,AUTO
+NameSize      LONG,AUTO
+FieldPos      LONG
+LocalField    LONG
+EntryPos      REAL,AUTO
+Problem       BYTE
+Changed       LONG
+Failed        LONG
+i             LONG,AUTO
+Result        LONG(CZ_ZIP_ERR_FILE_CLOSE)
+  CODE
+  LOOP i = 1 TO 10                                   ! a virus scanner can have it open for a moment
+    hFile = SELF.ZipApi.CreateFile(ZipPath, BOR(CZ_GENERIC_READ, CZ_GENERIC_WRITE), CZ_FILE_SHARE_READ,,CZ_OPEN_EXISTING, 0, CZ_NULL)
+    IF hFile <> CZ_INVALID_HANDLE_VALUE THEN BREAK.
+    SELF.ZipApi.Sleep(50)
+  END
+  IF hFile = CZ_INVALID_HANDLE_VALUE
+    SELF.Trace('FinishAes: cannot open the ZIP')
+    RETURN Result
+  END
+  DO ReadAndChange
+  DISPOSE(Dir)
+  DISPOSE(Header)
+  IF NOT SELF.ZipApi.CloseFile(hFile) THEN Result = CZ_ZIP_ERR_FILE_CLOSE.
+  SELF.Trace('FinishAes: ' & Changed & ' changed, ' & Failed & ' not right, Result=' & Result)
+  RETURN Result
+
+ReadAndChange ROUTINE
+  IF NOT SELF.ReadEnd(hFile, ZipEnd) THEN EXIT.
+  IF ZipEnd.DirSize = 0
+    Result = 0
+    EXIT
+  END
+  IF ZipEnd.DirSize > 1000000000 THEN EXIT.
+  Dir &= NEW STRING(ZipEnd.DirSize)
+  Header &= NEW STRING(30 + 65535 + 65535)
+  IF Dir &= NULL OR Header &= NULL THEN EXIT.
+  IF NOT SELF.ReadAt(hFile, ZipEnd.DirPos, Dir) THEN EXIT.
+  LOOP WHILE Pos <= SIZE(Dir)
+    Size = SELF.RecordSize(Dir, Pos)
+    IF Size = 0 OR Pos + Size - 1 > SIZE(Dir) THEN Failed += 1 ; BREAK.
+    DO ChangeEntry
+    Pos += Size
+  END
+  IF Changed > 0
+    IF NOT SELF.WriteAt(hFile, ZipEnd.DirPos, Dir, SIZE(Dir)) THEN EXIT.
+  END
+  IF Failed = 0 THEN Result = 0.
+
+! Changes one entry, if it has the extra field and still has another method
+ChangeEntry ROUTINE
+  NameSize = SELF.GetNumber(Dir, Pos+28, 2)
+  Problem = SELF.FindAesField(Dir, Pos + 46 + NameSize, Pos + 45 + NameSize + SELF.GetNumber(Dir, Pos+30, 2), FieldPos)
+  IF Problem = 0 OR SELF.GetNumber(Dir, Pos+10, 2) = CZ_AES_METHOD THEN EXIT.
+  EntryPos = SELF.GetNumber(Dir, Pos+42, 4)
+  IF EntryPos = 4294967295 THEN DO FindEntryPos.
+  EntryPos += ZipEnd.InFront
+  DO CheckAndChange
+  IF Problem
+    IF EntryPos >= FirstPos THEN Failed += 1.
+    SELF.Trace('FinishAes: the entry at ' & EntryPos & ' is not changed')
+  END
+
+CheckAndChange ROUTINE
+  IF Problem <> 1 THEN EXIT.                         ! The field is there twice, for example
+  ! What this library writes: AE-2, AES-256, encrypted, no CRC, the same method in the field
+  IF Dir[FieldPos + 4] <> '<2>' OR Dir[FieldPos + 5] <> '<0>' OR Dir[FieldPos + 8] <> '<3>' THEN EXIT.
+  IF SELF.GetNumber(Dir, Pos+10, 2) <> SELF.GetNumber(Dir, FieldPos+9, 2) THEN EXIT.
+  IF BAND(SELF.GetNumber(Dir, Pos+8, 2), 1) = 0 OR SELF.GetNumber(Dir, Pos+16, 4) <> 0 THEN EXIT.
+  IF EntryPos + 30 > ZipEnd.DirPos THEN EXIT.
+
+  IF NOT SELF.ReadAt(hFile, EntryPos, Header[1 : 30]) THEN EXIT.
+  IF SELF.GetNumber(Header, 1, 4) <> 67324752 OR SELF.GetNumber(Header, 27, 2) <> NameSize THEN EXIT.   ! PK 3 4
+  i = 30 + NameSize + SELF.GetNumber(Header, 29, 2)
+  IF EntryPos + i > ZipEnd.DirPos THEN EXIT.
+  IF NOT SELF.ReadAt(hFile, EntryPos, Header[1 : i]) THEN EXIT.
+  IF SELF.FindAesField(Header, 31 + NameSize, i, LocalField) <> 1 THEN EXIT.
+  LOOP i = 1 TO NameSize
+    IF VAL(Header[30 + i]) <> VAL(Dir[Pos + 45 + i]) THEN EXIT.
+  END
+  LOOP i = 0 TO 10
+    IF VAL(Header[LocalField + i]) <> VAL(Dir[FieldPos + i]) THEN EXIT.
+  END
+  IF SELF.GetNumber(Header, 9, 2) <> CZ_AES_METHOD
+    IF SELF.GetNumber(Header, 9, 2) <> SELF.GetNumber(Dir, Pos+10, 2) THEN EXIT.
+    IF NOT SELF.WriteAt(hFile, EntryPos + 8, Method, 2) THEN EXIT.
+  END
+  Dir[Pos + 10] = Method[1]
+  Dir[Pos + 11] = Method[2]
+  Changed += 1
+  Problem = 0
+
+! The position is in the Zip64 field, after the sizes that did not fit either
+FindEntryPos ROUTINE
+  i = Pos + 46 + NameSize
+  LOOP WHILE i + 3 < Pos + 46 + NameSize + SELF.GetNumber(Dir, Pos+30, 2)
+    IF SELF.GetNumber(Dir, i, 2) = 1
+      i += 4
+      IF SELF.GetNumber(Dir, Pos+24, 4) = 4294967295 THEN i += 8.
+      IF SELF.GetNumber(Dir, Pos+20, 4) = 4294967295 THEN i += 8.
+      IF i + 7 < Pos + Size THEN EntryPos = SELF.GetNumber(Dir, i, 8).
+      EXIT
+    END
+    i += 4 + SELF.GetNumber(Dir, i+2, 2)
+  END
+
+!--------------------------------------------------------------------
+! FindAesField - Finds the extra field for AES
+!
+! Parameters:
+!   Buf         - Has the extra fields of an entry
+!   First, Last - Where they are in Buf. The caller knows that this is inside Buf
+!   FieldPos    - Receives the start of the field: its number, size, and 7 bytes
+!
+! Returns:
+!   0 if there is none, 1 if there is one and all fields fit, 2 if it is there but
+!   something is wrong: it is there twice, has another size, or a field does not fit
+!--------------------------------------------------------------------
+ZipWriterClass.FindAesField PROCEDURE(*STRING Buf, LONG First, LONG Last, *LONG FieldPos)
+Pos           LONG,AUTO
+Size          LONG,AUTO
+Found         BYTE(0)
+  CODE
+  FieldPos = 0
+  Pos = First
+  LOOP WHILE Pos + 3 <= Last                         ! Up to 3 bytes that are no field are allowed
+    Size = SELF.GetNumber(Buf, Pos+2, 2)
+    IF SELF.GetNumber(Buf, Pos, 2) = CZ_AES_FIELD
+      IF Found OR Size <> 7 OR Pos + 10 > Last THEN RETURN 2.
+      Found = 1
+      FieldPos = Pos
+    END
+    Pos += 4 + Size
+  END
+  IF Found AND Pos > Last + 1 THEN RETURN 2.
+  RETURN Found
+
+!--------------------------------------------------------------------
 ! ReadEnd - Reads the end record of a ZIP, and the Zip64 one if there is one
 !
 ! Returns:
@@ -627,7 +1049,8 @@ i             LONG,AUTO
 !
 ! Returns:
 !   0 on success, error code on failure. CZ_ZIP_ERR_INVALID_PARAMETER if the sizes
-!   differ with UseStoreMethod, or if the password has only spaces
+!   differ with UseStoreMethod, or if the password has only spaces. With AES the caller
+!   must call FinishAes after zipClose, as for AddFileToZip
 !--------------------------------------------------------------------
 ZipWriterClass.WritePrecompressedToZip PROCEDURE( |
   LONG ZipHandle, *CSTRING ZipEntryName, zip_fileinfo_s zipfi, |
@@ -637,8 +1060,18 @@ Result        LONG,AUTO
 CNull         CSTRING(2)
 MethodToUse   LONG
 HasPassword   BYTE
+AesPassword   CSTRING(256)
+Salt          STRING(16)
+Verifier      STRING(CZ_AES_VERIFIER_SIZE)
+Code          STRING(CZ_AES_CODE_SIZE)
+Piece         &STRING                                ! Part of the data. The data of the caller is not changed
+Done          ULONG
+Step          ULONG,AUTO
+CloseResult   LONG,AUTO
   CODE
   IF SELF.IsBlankPassword() THEN RETURN CZ_ZIP_ERR_INVALID_PARAMETER.
+  Result = SELF.CheckEncryption()
+  IF Result <> 0 THEN RETURN Result.
   IF UseStoreMethod AND CompSize <> UncSize
     Self.Errors.SetError('WritePrecompressedToZip: data to store is not the original file, Entry=' & CLIP(ZipEntryName), CZ_ZIP_ERR_INVALID_PARAMETER)
     RETURN CZ_ZIP_ERR_INVALID_PARAMETER
@@ -660,6 +1093,14 @@ HasPassword   BYTE
     MethodToUse = 0
   ELSE
     MethodToUse = CZ_Z_DEFLATED
+  END
+
+  IF SELF.Options.Encryption = CZ_ZIP_ENCRYPT_AES256
+    ! Only folders are not encrypted
+    IF CompSize > 0 OR UncSize > 0 OR NOT SELF.IsFolder(ZipEntryName, zipfi.external_fa)
+      DO WriteWithAes
+      RETURN Result
+    END
   END
 
   ! Test for a non-empty password explicitly. CHOOSE can treat its first
@@ -729,7 +1170,45 @@ HasPassword   BYTE
 
   RETURN 0
 
-  
+! The same with AES-256. See AddAesFile: Crc is not used
+WriteWithAes ROUTINE
+  Piece &= NEW STRING(CZ_ZIP_WORK_STEP)
+  IF Piece &= NULL
+    Result = CZ_ZIP_ERR_ALLOC
+    EXIT
+  END
+  AesPassword = CLIP(SELF.Options.Password)
+  Result = SELF.Aes.NewSalt(Salt)
+  IF Result = 0 THEN Result = SELF.Aes.Start(AesPassword, ADDRESS(Salt), 3).
+  CLEAR(AesPassword)
+  Verifier = SELF.Aes.Verifier
+  IF Result = 0
+    IF NOT ZipMutex &= NULL THEN ZipMutex.Wait().
+    Result = SELF.OpenAesEntry(ZipHandle, ZipEntryName, zipfi, MethodToUse, 0, Salt, Verifier)
+    IF Result = 0 OR Result = CZ_ZIP_ERR_INCOMPLETE
+      LOOP WHILE Result = 0 AND Done < CompSize
+        Step = CHOOSE(CompSize - Done > SIZE(Piece), SIZE(Piece), CompSize - Done)
+        zw_memcpy(ADDRESS(Piece), pCompBuf + Done, Step)
+        Result = SELF.Aes.Encrypt(ADDRESS(Piece), Step)
+        IF Result = 0 THEN Result = SELF.ZipApi.zipWriteInFileInZip(ZipHandle, ADDRESS(Piece), Step).
+        Done += Step
+      END
+      IF Result = 0 THEN Result = SELF.Aes.Finish(Code).
+      IF Result <> 0
+        SELF.Aes.Finish(Code)
+        Code[1] = CHR(BXOR(VAL(Code[1]), 0FFh))      ! Certainly wrong
+        Result = CZ_ZIP_ERR_FILE_WRITE
+      END
+      CloseResult = SELF.CloseAesEntry(ZipHandle, Code, UncSize)
+      IF CloseResult <> 0 AND Result = 0 THEN Result = CZ_ZIP_ERR_FILE_CLOSE.
+    END
+    IF NOT ZipMutex &= NULL THEN ZipMutex.Release().
+  END
+  SELF.Aes.Stop()
+  IF Result <> 0 THEN SELF.Errors.SetError('WritePrecompressedToZip: AES failed, Entry=' & CLIP(ZipEntryName), Result).
+  DISPOSE(Piece)
+
+
 !--------------------------------------------------------------------
 ! CompressFileToBuffer - Reads a file and compresses it to the internal buffer using raw deflate
 !

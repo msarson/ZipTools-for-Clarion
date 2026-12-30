@@ -134,7 +134,7 @@ zipOpenNewFileInZip3(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CS
 Opens a new entry. This is the method the library uses.
 
 ```clarion
-zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0)
+zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0, LONG aes=0)
 ```
 
 **Parameters:**
@@ -146,6 +146,7 @@ zipOpenNewEntry(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG met
 - `crcForCrypting`: CRC of the uncompressed data (required if a password is used)
 - `zip64`: 1 for files of 4 GB and more
 - `raw` (optional): 1 if you write data that is already compressed. Close the entry with `zipCloseFileInZipRaw`
+- `aes` (optional): 1 for an entry with AES-256. For the library itself: `ZipWriterClass` encrypts the data
 
 **Returns:** 0 on success, error code on failure
 
@@ -209,6 +210,8 @@ zipClose(LONG zipFile, *CSTRING global_comment)
 - `global_comment`: Global comment for the ZIP file
 
 **Returns:** 0 on success, error code on failure
+
+The methods `CanUseAes`, `zipCloseFileInZipRaw64`, `unzGetLocalExtrafield`, `unzGetRecordPos`, `inflateInit2_`, `inflate` and `inflateEnd` are for the library itself, for files with AES.
 
 ### ZIP Reading Methods
 

@@ -103,7 +103,10 @@ zipOpenNewFileInZip2    PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo
 zipOpenNewFileInZip3    PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, *CSTRING extrafield_local, LONG size_extrafield_local, *CSTRING extrafield_global, LONG size_extrafield_global, *CSTRING comment, LONG method, LONG level, LONG raw, LONG windowBits, LONG memLevel, LONG strategy, *CSTRING password, ULONG crcForCrypting),LONG        !CRC32 of uncompressed data (required if password)
 
 ! Opens a new entry; filename is in the Windows code page. zip64=1 is needed for files of 4 GB and more, raw=1 for data that is already compressed
-zipOpenNewEntry         PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0),LONG
+! aes=1 is for data that is already encrypted with AES-256: then raw must be 1 and the password blank
+zipOpenNewEntry         PROCEDURE(LONG zipFile, *CSTRING filename, *zip_fileinfo_s zipfi, LONG method, LONG level, *CSTRING password, ULONG crcForCrypting, LONG zip64, LONG raw=0, LONG aes=0),LONG
+zipCloseFileInZipRaw64  PROCEDURE(LONG zipFile, REAL uncompressed_size, ULONG crc32),LONG,PROC
+CanUseAes               PROCEDURE(BYTE Reading),BYTE    ! TRUE if the DLLs have what is needed to read or write entries with AES
 ConvertName             PROCEDURE(ULONG FromCodePage, ULONG ToCodePage, *CSTRING Source, *CSTRING Dest),BYTE
 IsUtf8                  PROCEDURE(*CSTRING Source),BYTE
 WideToName              PROCEDURE(ULONG ToCodePage, LONG WidePtr, LONG WideLen, *CSTRING Dest),BYTE,PRIVATE
@@ -121,11 +124,16 @@ HasFileSize64           PROCEDURE(),BYTE
 unzOpenCurrentFile      PROCEDURE(LONG unzFile),LONG
 unzReadCurrentFile      PROCEDURE(LONG unzFile, *STRING buf, ULONG len),LONG
 unzCloseCurrentFile     PROCEDURE(LONG unzFile),LONG,PROC
+unzGetLocalExtrafield   PROCEDURE(LONG unzFile, LONG pBuf, ULONG len),LONG        ! Of the open entry. Returns the size with pBuf=0, otherwise the bytes read
+unzGetRecordPos         PROCEDURE(LONG unzFile, *REAL Position),LONG              ! Where the directory record of the current entry is, without the bytes in front of the ZIP
 
 ! ZLIB CORE COMPRESSION API (low-level compression functions)
 deflateInit2_           PROCEDURE(*STRING strm, LONG level, LONG method, LONG windowBits, LONG memLevel, LONG strategy, *CSTRING version, LONG stream_size),LONG
 deflate                 PROCEDURE(LONG strm, LONG flush),LONG
 deflateEnd              PROCEDURE(*STRING strm),LONG,PROC
+inflateInit2_           PROCEDURE(*STRING strm, LONG windowBits, *CSTRING version, LONG stream_size),LONG
+inflate                 PROCEDURE(LONG strm, LONG flush),LONG
+inflateEnd              PROCEDURE(*STRING strm),LONG,PROC
 crc32                   PROCEDURE(ULONG crc, *STRING buf, ULONG len),ULONG
 
 ! WINDOWS API CALLS (file system and process operations)

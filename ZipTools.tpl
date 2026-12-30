@@ -24,6 +24,7 @@
         #insert(%ReadClassesPR,'ZipReaderClass.inc',%pa,%force)
         #insert(%ReadClassesPR,'ZipWorkerClass.inc',%pa,%force)
         #insert(%ReadClassesPR,'ZipWriterClass.inc',%pa,%force)
+        #insert(%ReadClassesPR,'ZipAesClass.inc',%pa,%force)
         #insert(%ReadAdditionalIncFiles,%pa,%force)
       #EndContext
     #EndFor
@@ -98,6 +99,7 @@ ___    ZLIB1.DLL
 #insert(%ExportClassesPR,'ZipReaderClass.inc')
 #!insert(%ExportClassesPR,'ZipWorkerClass.inc')
 #insert(%ExportClassesPR,'ZipWriterClass.inc')
+#insert(%ExportClassesPR,'ZipAesClass.inc')
 #insert(%ExportAdditionalIncFiles)
 #ENDAT
 

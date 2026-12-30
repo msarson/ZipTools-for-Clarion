@@ -46,7 +46,7 @@ To write such a name in your source, use `U'...'` with the number of the charact
 | `ZipOptionsWType` | `ZipOptionsType` | `ZipName` |
 | `UnzipOptionsWType` | `UnzipOptionsType` | `ZipName`, `OutputFolder` |
 
-`Password` and `Comment` are not in Unicode.
+`Password` and `Comment` are not in Unicode. `Encryption` works as in `ZipToolsClass`: see [AES](ZipToolsClass.md#aes).
 
 ## Properties
 
