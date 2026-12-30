@@ -33,8 +33,8 @@ LoadLibs()
 ```
 
 This method:
-1. Loads zlibwapi.dll (required), from the program's folder first, then by the normal Windows search
-2. Loads zlib1.dll (optional only if zlibwapi.dll has the core functions)
+1. Loads zlib1.dll (optional only if zlibwapi.dll has the core functions)
+2. Loads zlibwapi.dll (required)
 3. Resolves all function pointers for ZIP and UNZIP functions from zlibwapi.dll. The Zip64 functions are optional, because older DLLs do not have them
 4. Resolves core zLib functions (deflateInit2_, deflate, deflateEnd, crc32), all four from the same DLL:
    - from zlib1.dll if it is there
@@ -42,6 +42,18 @@ This method:
 5. Returns LEVEL:Benign on success or LEVEL:Notify on failure
 
 A missing DLL does not stop the program: the operation fails with error -213. The `zlibwapi.dll` shipped with this library does not contain the core functions, so ship `zlib1.dll` with it.
+
+Each DLL is searched for in this order. A file that cannot be loaded, such as a 64-bit one, is skipped:
+1. The program's folder
+2. A DLL with the same name that the program has already loaded, from any folder
+3. The folder set with the Windows function `SetDllDirectory`, if your program uses it. It must be a full path
+4. The system folder of Windows (`GetSystemDirectory`), then the Windows folder itself, such as `C:\Windows`. `C:\Windows\System` is not searched
+5. The folders added with the Windows function `AddDllDirectory`, if your program uses it
+6. The folders in `PATH`. Only full paths count: blank parts and parts such as `.` are skipped. `PATH` is searched even if your program left it out with `SetDefaultDllDirectories`, because Windows gives no way to read that setting
+
+**The current folder is never searched**, because it can contain files from someone else. A DLL there is only used if that folder is also in the list above. The same is true for the DLLs that these two need, such as `VCRUNTIME140.dll`: Windows takes one that is already loaded, or searches the folder of the DLL that needs it, the program's folder, the system folder and the folders that your program added with `AddDllDirectory` or `SetDllDirectory`. On Windows 7 without update KB2533623 the current folder is excluded for `zlibwapi.dll` and `zlib1.dll`, but not for `VCRUNTIME140.dll`.
+
+`normaliz.dll` and `ucrtbase.dll`, which are part of Windows, are only loaded from the Windows system folder.
 
 The implementation uses two helper methods:
 - `BindFunc`: Binds a function from a specific DLL

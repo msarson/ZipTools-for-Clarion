@@ -105,9 +105,17 @@
               cz_GetACP(),ULONG,PASCAL,RAW,NAME('GetACP')
               cz_IsDBCSLeadByte(LONG TestChar),BOOL,PASCAL,RAW,NAME('IsDBCSLeadByte')
               cz_GetCPInfo(ULONG CodePage, LONG lpCPInfo),BOOL,PASCAL,RAW,NAME('GetCPInfo')
-              cz_LoadLibrary(*cstring lpLibFileName), long, pascal, raw, name('LoadLibraryA'), dll(1)
+              cz_LoadLibraryW(LONG lpLibFileName),UNSIGNED,PASCAL,RAW,NAME('LoadLibraryW')
+              cz_LoadLibraryExW(LONG lpLibFileName, LONG hFile, ULONG dwFlags),UNSIGNED,PASCAL,RAW,NAME('LoadLibraryExW')
+              cz_LoadLibraryEx(*CSTRING lpLibFileName, LONG hFile, ULONG dwFlags),UNSIGNED,PASCAL,RAW,NAME('LoadLibraryExA')
+              cz_GetModuleHandle(*CSTRING lpModuleName),UNSIGNED,PASCAL,RAW,NAME('GetModuleHandleA')
+              cz_GetModuleHandleEx(ULONG dwFlags, *CSTRING lpModuleName, *UNSIGNED phModule),BOOL,PASCAL,RAW,NAME('GetModuleHandleExA')
+              cz_GetModuleFileNameW(UNSIGNED hModule, LONG lpFilename, ULONG nSize),ULONG,PASCAL,RAW,NAME('GetModuleFileNameW')
+              cz_GetDllDirectoryW(ULONG nBufferLength, LONG lpBuffer),ULONG,PASCAL,RAW,NAME('GetDllDirectoryW')
+              cz_GetSystemDirectoryW(LONG lpBuffer, ULONG uSize),ULONG,PASCAL,RAW,NAME('GetSystemDirectoryW')
+              cz_GetSystemWindowsDirectoryW(LONG lpBuffer, ULONG uSize),ULONG,PASCAL,RAW,NAME('GetSystemWindowsDirectoryW')
+              cz_GetEnvironmentVariableW(LONG lpName, LONG lpBuffer, ULONG nSize),ULONG,PASCAL,RAW,NAME('GetEnvironmentVariableW')
               cz_FreeLibrary(unsigned hModule), bool, proc, pascal, raw, name('FreeLibrary'), dll(1)
-              cz_GetModuleFileName(unsigned hModule, *cstring lpFilename, ulong nSize), ulong, pascal, raw, name('GetModuleFileNameA'), dll(1)
               cz_GetProcAddress(ulong hModule, *cstring lpProcName), ulong, pascal, raw, name('GetProcAddress'), dll(1)
   COMPILE('**u**',_USTRING_)
               cz_CreateFileW(LONG lpFileName, ULONG dwDesiredAccess, ULONG dwShareMode, <*?>, ULONG dwCreationDisposition, ULONG dwFlagsAndAttributes, UNSIGNED hTemplateFile),LONG,PASCAL,RAW,NAME('CreateFileW')
@@ -119,10 +127,13 @@
               cz_GetFullPathNameW(LONG lpFileName, ULONG nBufferLength, LONG lpBuffer, LONG lpFilePart),ULONG,PASCAL,RAW,NAME('GetFullPathNameW')
               cz_GetCurrentDirectoryW(ULONG nBufferLength, LONG lpBuffer),ULONG,PASCAL,RAW,NAME('GetCurrentDirectoryW')
               cz_OutputDebugStringW(LONG lpOutputString),PASCAL,RAW,NAME('OutputDebugStringW')
-              cz_GetSystemDirectory(*CSTRING lpBuffer, ULONG uSize),ULONG,PASCAL,RAW,NAME('GetSystemDirectoryA')
               cz_CharLowerBuff(LONG lpsz, ULONG cchLength),ULONG,PROC,PASCAL,RAW,NAME('CharLowerBuffW')
   **u**
             END
+            cz_LoadSystemDll(STRING DllName),UNSIGNED
+            cz_LoadFrom(*STRING Folders, LONG First, LONG Last, STRING DllName),UNSIGNED
+            cz_HasSearchFlags(),BYTE
+            cz_NeedsZlib1(LONG PathPtr),BYTE
   COMPILE('**u**',_USTRING_)
             cz_ToWide(*CSTRING Utf8Name, *STRING WideName),BYTE
             cz_FromWide(*STRING WideName, *CSTRING Utf8Name),BYTE
@@ -241,13 +252,6 @@ ZipApiWrapper.Destruct    PROCEDURE()
 ZipApiWrapper.LoadLibs PROCEDURE()!,LONG
 Result    LONG
 CoreResult    LONG,AUTO
-  OMIT('**u**',_USTRING_)
-DllName   CSTRING(20)
-  **u**
-  COMPILE('**u**',_USTRING_)
-DllName   CSTRING(FILE:MaxFilePath + 1)
-PathLen   ULONG,AUTO
-  **u**
 
   CODE
   COMPILE('**u**',_USTRING_)
@@ -269,8 +273,11 @@ PathLen   ULONG,AUTO
     RETURN LEVEL:Benign
   END
 
-  hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
+  ! In this order: the zlibwapi.dll that comes with this library needs zlib1.dll, and
+  ! Windows then takes the one that is loaded already. Otherwise Windows would search for
+  ! it: with the flags in cz_LoadFrom not in PATH, and without them also in the current folder
   hZlib1    = Self.LoadOneLib('zlib1.dll')
+  hZlibWapi = Self.LoadOneLib('zlibwapi.dll')
   Result = CHOOSE(hZlibWapi <> 0, LEVEL:Benign, LEVEL:Notify)
   IF Result = LEVEL:Benign
     DO BindAll
@@ -301,13 +308,7 @@ CheckUtf8 ROUTINE
 
 BindUtf8 ROUTINE
   IF hUcrt = 0
-    ! With its full path: a file with this name in the current folder is never used.
-    ! msvcrt.dll does not have _ftelli64
-    PathLen = cz_GetSystemDirectory(DllName, SIZE(DllName))
-    IF PathLen > 0 AND PathLen < SIZE(DllName) - 13
-      DllName = DllName & '\ucrtbase.dll'
-      hUcrt = cz_LoadLibrary(DllName)
-    END
+    hUcrt = cz_LoadSystemDll('ucrtbase.dll')         ! msvcrt.dll does not have _ftelli64
   END
   CoreResult = CHOOSE(hUcrt <> 0, LEVEL:Benign, LEVEL:Notify)
   IF CoreResult = LEVEL:Benign
@@ -376,8 +377,7 @@ BindAll ROUTINE
 
   ! ---------------- Windows function for file names; optional
   IF hNormaliz = 0
-    DllName = 'normaliz.dll'
-    hNormaliz = cz_LoadLibrary(DllName)
+    hNormaliz = cz_LoadSystemDll('normaliz.dll')
   END
   IF hNormaliz <> 0
     Self.BindFunc(fp_NormalizeString, hNormaliz, 'NormalizeString', Result)
@@ -387,31 +387,202 @@ BindAll ROUTINE
   **u**
 
 
-!-------------------------------
-! Helper: load a DLL from the program's own folder, or else through the normal
-! search. Returns 0 if it is not found or cannot be loaded.
-!-------------------------------
+!--------------------------------------------------------------------
+! LoadOneLib - Finds and loads a ZIP DLL
+!
+! The folders are those of the normal Windows search, in the same order, but
+! without the current folder: anyone can have put a file there. So a DLL is loaded
+! with its full path, except in step 5. A file that cannot be loaded is skipped.
+!   1. The program's folder
+!   2. A DLL with this name that the process has loaded already, from any folder
+!   3. The folder that the program gave to SetDllDirectory, if it is a full path
+!   4. The system folder of Windows, then the Windows folder itself
+!   5. The folders that the program gave to AddDllDirectory. They cannot be listed, so
+!      Windows searches them itself, by name. That never includes the current folder
+!   6. The folders in PATH. Blank and relative parts, such as a dot, are skipped.
+!      Windows cannot tell if the program left out PATH with SetDefaultDllDirectories,
+!      so step 5 comes first: such a program gets the DLLs from its own folders
+! No setting of the process is changed: other threads load DLLs too.
+!
+! Returns:
+!   The handle, or 0 if the DLL is not found or cannot be loaded
+!--------------------------------------------------------------------
 ZipApiWrapper.LoadOneLib  PROCEDURE(STRING DllName)!,UNSIGNED
-Path      CSTRING(FILE:MaxFilePath+1)
-PathLen   LONG,AUTO
+MaxChars  EQUATE(32768)                          ! The longest path, and the longest variable
+Name      CSTRING(20)
+PathName  STRING('P<0>A<0>T<0>H<0><0><0>')       ! UTF-16
+WideText  &STRING                                  ! UTF-16. Not on the stack: it is large
+TextLen   LONG,AUTO                              ! In characters
+First     LONG,AUTO
+Last      LONG,AUTO
+hLoaded   UNSIGNED
 hDll      UNSIGNED
   CODE
-  PathLen = cz_GetModuleFileName(0, Path, SIZE(Path))
-  IF PathLen > 0 AND PathLen < SIZE(Path) - 1
-    PathLen = Self.LastBackslash(Path)
-    IF PathLen > 0 AND PathLen + LEN(CLIP(DllName)) < SIZE(Path)
-      Path = SUB(Path, 1, PathLen) & CLIP(DllName)
-      hDll = cz_LoadLibrary(Path)
-    END
-  END
+  Name = CLIP(DllName)
+  WideText &= NEW STRING(MaxChars * 2)
+  DO Search
+  DISPOSE(WideText)
   IF hDll = 0
-    Path = CLIP(DllName)
-    hDll = cz_LoadLibrary(Path)
-  END
-  IF hDll = 0
-    Self.Trace('LoadLibs: Failed to load ' & CLIP(DllName))
+    Self.Trace('LoadLibs: Failed to load ' & Name)
   END
   RETURN hDll
+
+Search ROUTINE
+  TextLen = cz_GetModuleFileNameW(0, ADDRESS(WideText), MaxChars)
+  IF TextLen > 0 AND TextLen < MaxChars
+    LOOP Last = TextLen TO 1 BY -1
+      IF WideText[Last*2-1 : Last*2] = '\<0>' THEN BREAK.
+    END
+    hDll = cz_LoadFrom(WideText, 1, Last, Name)
+    IF hDll THEN EXIT.
+  END
+
+  IF cz_GetModuleHandleEx(0, Name, hLoaded)
+    ! Loaded again with its own path, because another thread can still be starting it
+    TextLen = cz_GetModuleFileNameW(hLoaded, ADDRESS(WideText), MaxChars)
+    IF TextLen > 0 AND TextLen < MaxChars THEN hDll = cz_LoadLibraryW(ADDRESS(WideText)).
+    cz_FreeLibrary(hLoaded)
+    IF hDll THEN EXIT.
+  END
+
+  TextLen = cz_GetDllDirectoryW(MaxChars, ADDRESS(WideText))
+  DO OneFolder
+  IF hDll THEN EXIT.
+
+  hDll = cz_LoadSystemDll(Name)
+  IF hDll THEN EXIT.
+  TextLen = cz_GetSystemWindowsDirectoryW(ADDRESS(WideText), MaxChars)
+  DO OneFolder
+  IF hDll THEN EXIT.
+
+  IF cz_HasSearchFlags()
+    hDll = cz_LoadLibraryEx(Name, 0, 1000h)      ! LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+    IF hDll THEN EXIT.
+  END
+
+  TextLen = cz_GetEnvironmentVariableW(ADDRESS(PathName), ADDRESS(WideText), MaxChars)
+  IF TextLen < MaxChars
+    First = 1
+    LOOP Last = 1 TO TextLen + 1
+      IF Last <= TextLen
+        IF WideText[Last*2-1 : Last*2] <> ';<0>' THEN CYCLE.
+      END
+      hDll = cz_LoadFrom(WideText, First, Last - 1, Name)
+      IF hDll THEN EXIT.
+      First = Last + 1
+    END
+  END
+
+OneFolder ROUTINE
+  IF TextLen > 0 AND TextLen < MaxChars
+    hDll = cz_LoadFrom(WideText, 1, TextLen, Name)
+  END
+
+
+!-------------------------------
+! Helper: load a DLL of Windows, only from its system folder
+!-------------------------------
+cz_LoadSystemDll  PROCEDURE(STRING DllName)
+Folder    STRING(1024),AUTO                      ! UTF-16
+FolderLen LONG,AUTO
+  CODE
+  FolderLen = cz_GetSystemDirectoryW(ADDRESS(Folder), SIZE(Folder) / 2)
+  IF FolderLen = 0 OR FolderLen >= SIZE(Folder) / 2 THEN RETURN 0.
+  RETURN cz_LoadFrom(Folder, 1, FolderLen, DllName)
+
+
+!-------------------------------
+! Helper: load a DLL from the folder in Folders (UTF-16), from character First to
+! Last. Returns 0 if that is not a full path, or if the DLL cannot be loaded.
+! The DLLs that it needs do not come from the current folder either. On Windows 7
+! without update KB2533623 that is only certain for zlib1.dll: others still can.
+!-------------------------------
+cz_LoadFrom   PROCEDURE(*STRING Folders, LONG First, LONG Last, STRING DllName)
+FullName  STRING((Last - First + LEN(DllName) + 4) * 2),AUTO
+NameLen   LONG,AUTO                              ! In characters
+i         LONG,AUTO
+  CODE
+  NameLen = Last - First + 1
+  IF NameLen < 3 THEN RETURN 0.
+  FullName = Folders[First*2-1 : Last*2]
+  LOOP i = 1 TO NameLen
+    IF FullName[i*2-1 : i*2] = '/<0>' THEN FullName[i*2-1] = '\'.
+  END
+  ! C:\ or \\server. Anything else depends on the current folder or drive
+  IF FullName[3 : 6] <> ':<0>\<0>' AND FullName[1 : 4] <> '\<0>\<0>' THEN RETURN 0.
+  IF FullName[NameLen*2-1 : NameLen*2] <> '\<0>'
+    NameLen += 1
+    FullName[NameLen*2-1 : NameLen*2] = '\<0>'
+  END
+  LOOP i = 1 TO LEN(CLIP(DllName))
+    NameLen += 1
+    FullName[NameLen*2-1 : NameLen*2] = DllName[i] & '<0>'
+  END
+  NameLen += 1
+  FullName[NameLen*2-1 : NameLen*2] = '<0,0>'
+
+  IF cz_HasSearchFlags()
+    ! 1100h = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR + LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: Windows
+    ! takes what the DLL needs from its own folder, the program's or the system folder
+    RETURN cz_LoadLibraryExW(ADDRESS(FullName), 0, 1100h)
+  END
+  IF DllName = 'zlibwapi.dll' AND hZlib1 = 0
+    IF cz_NeedsZlib1(ADDRESS(FullName)) THEN RETURN 0.
+  END
+  RETURN cz_LoadLibraryW(ADDRESS(FullName))
+
+
+!-------------------------------
+! Helper: FALSE on Windows 7 without update KB2533623. LoadLibraryEx does not know
+! the LOAD_LIBRARY_SEARCH flags there. Microsoft gives this function as the way to test it
+!-------------------------------
+cz_HasSearchFlags PROCEDURE()
+Kernel    CSTRING('kernel32.dll')
+FuncName  CSTRING('AddDllDirectory')
+  CODE
+  RETURN CHOOSE(cz_GetProcAddress(cz_GetModuleHandle(Kernel), FuncName) <> 0, TRUE, FALSE)
+
+
+!-------------------------------
+! Helper, only for Windows without those flags: TRUE if a DLL file needs zlib1.dll,
+! or if that cannot be read. Windows would then search for it in the current folder too.
+! The file is not loaded as a program, so nothing in it runs.
+!-------------------------------
+cz_NeedsZlib1 PROCEDURE(LONG PathPtr)
+hImage    UNSIGNED,AUTO
+Base      LONG,AUTO
+Header    LONG,AUTO
+Magic     USHORT,AUTO
+ImageSize LONG,AUTO
+Import    LONG,AUTO                              ! Offset of an IMAGE_IMPORT_DESCRIPTOR
+NamePos   LONG,AUTO
+Name      STRING(10),AUTO
+Needed    BYTE(TRUE)
+  CODE
+  ! 22h = LOAD_LIBRARY_AS_DATAFILE + LOAD_LIBRARY_AS_IMAGE_RESOURCE
+  hImage = cz_LoadLibraryExW(PathPtr, 0, 22h)
+  IF hImage = 0 THEN RETURN TRUE.
+  Base = BAND(hImage, 0FFFFFFFCh)                ! The lowest bits only mark the kind of handle
+  PEEK(Base + 60, Header)
+  PEEK(Base + Header + 24, Magic)
+  IF Magic = 10Bh                                ! 32-bit
+    PEEK(Base + Header + 80, ImageSize)
+    PEEK(Base + Header + 128, Import)
+    IF Import = 0 THEN Needed = FALSE.
+    LOOP WHILE Import > 0 AND Import <= ImageSize - 20
+      PEEK(Base + Import + 12, NamePos)
+      IF NamePos = 0                             ! After the last one
+        Needed = FALSE
+        BREAK
+      END
+      IF NamePos < 0 OR NamePos > ImageSize - SIZE(Name) THEN BREAK.
+      PEEK(Base + NamePos, Name)
+      IF UPPER(Name) = 'ZLIB1.DLL<0>' THEN BREAK.
+      Import += 20
+    END
+  END
+  cz_FreeLibrary(hImage)
+  RETURN Needed
 
 
 !-------------------------------

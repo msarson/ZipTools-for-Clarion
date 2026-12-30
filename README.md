@@ -311,7 +311,7 @@ This repository includes the required zLib DLL files:
 
 **Ship both DLLs with your application.** The `zlibwapi.dll` in this repository does not contain the core zLib functions and needs `zlib1.dll`.
 
-The library loads these DLLs at runtime, from the program's folder first. The core zLib functions are taken from zlib1.dll if it is there, otherwise from zlibwapi.dll. `zlib1.dll` is optional only with a `zlibwapi.dll` that contains the core functions, such as the one that comes with other Clarion tools. If a DLL is missing, the program keeps running and the operation fails with error -213.
+The library loads these DLLs at runtime, from the program's folder first, then from the Windows folders and the folders in `PATH`. It never takes them from the current folder, such as "Start in" of a shortcut, unless that is one of these folders. See [LoadLibs](docs/ZipApiWrapper.md#loadlibs) for the full order. The core zLib functions are taken from zlib1.dll if it is there, otherwise from zlibwapi.dll. `zlib1.dll` is optional only with a `zlibwapi.dll` that contains the core functions, such as the one that comes with other Clarion tools. If a DLL is missing, the program keeps running and the operation fails with error -213.
 
 ## Installation and Usage
 
